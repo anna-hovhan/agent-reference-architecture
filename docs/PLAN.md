@@ -1,0 +1,235 @@
+# Implementation plan: production agent on Vercel
+
+Written 7 December 2026. This file is the single plan for the project. Whoever implements a phase ticks its boxes here and records any deviation under "Deviations" at the end.
+
+## 1. What is being built
+
+An agent that follows the reference architecture (edge security, auth, guardrails, FastAPI + LangGraph orchestration, three agent roles, human approval, RAG and tools, cost controls, observability), deployed as one Vercel project.
+
+**Demo domain: Support Ops Copilot.** Signed-in support staff ask questions. The agent answers from a policy knowledge base with citations, looks up customer and order records, and proposes actions (create a ticket, issue a refund, close an account). Sensitive actions pause until a human approver decides.
+
+Why this domain: it uses every box of the reference. It has documents with different access levels, read tools that return personal data, write tools with a money threshold, and four roles. All data is synthetic seed data. The domain lives in one package (`domain/`) so another one can replace it.
+
+## 2. Reference box to implementation
+
+| Reference box | Implementation on Vercel |
+|---|---|
+| User / Frontend | Next.js (App Router, TypeScript) as service `web` |
+| WAF + API Gateway | Vercel Firewall (managed DDoS protection, WAF custom rules, rate-limit rules) in front of the top-level rewrites in `vercel.json`, which are the only public surface |
+| Authentication & Authorization | Clerk for sign-in (OAuth2 / OIDC). FastAPI verifies the JWT against the issuer's JWKS and applies role-based access in code |
+| Input guardrails | Request validation and size limits in FastAPI; PII detection and redaction and prompt-injection screening as the first graph node |
+| FastAPI + LangGraph | Python 3.12 service `api`; a LangGraph `StateGraph` with a Postgres checkpointer and execution limits |
+| Agent orchestration | triage, then Planner, Research, Validator; tool authorization, human approval and budget enforced in code |
+| Model gateway | In-app `ModelGateway` (routing, limits, budgets, usage) on the official Anthropic SDK. Transport: Vercel AI Gateway by default, Anthropic API direct as a switch |
+| RAG / Tools | Postgres + pgvector (Neon) with the role filter inside the SQL query; a tool registry with a policy table |
+| Redis / DB | Upstash Redis (response cache, rate limits, budget counters); Neon Postgres (checkpoints, approvals, audit log, vectors) |
+| Output guardrails | Schema validation, PII masking by role, grounding check against the retrieved sources |
+| Final response | Server-sent events stream to the browser |
+| LangSmith / Datadog / OpenTelemetry | LangSmith tracing; OpenTelemetry spans exported over OTLP (Datadog is one possible target); an append-only audit log; an eval suite that runs in CI |
+
+## 3. Decisions and their reasons
+
+1. **One Vercel project with Vercel Services.** `web` and `api` deploy together from this repo. A service is private unless a top-level rewrite exposes it, so the Firewall and Deployment Protection are configured once for both.
+2. **The browser calls `/api/*` on the same origin.** The rewrite sends it straight to FastAPI. Streaming does not pass through a Next.js function, so each run is billed once and there is no CORS setup.
+3. **LangGraph for orchestration, the Anthropic SDK for model calls.** Graph nodes are plain async functions that call `ModelGateway`. No LangChain chat-model wrappers: they lag behind the current Claude API (adaptive thinking, structured outputs, refusal handling).
+4. **A triage step before the Planner.** Simple questions take a direct path (retrieve, answer, validate). Only multi-step requests go through Planner and Research. This is the reference's own point that not every request needs several agents, and it is the largest cost lever.
+5. **Autonomy is a policy table.** Each tool has a risk class, a minimum role and an approval rule (section 5). The gate that reads the table is code. The model can propose an action; it cannot grant one.
+6. **Human approval uses LangGraph `interrupt()`.** The run is saved in Postgres and the function ends. The approver's decision is a new request that resumes the run. The node that holds the interrupt has no side effects, because LangGraph re-runs that node from its top on resume. Write tools take an idempotency key.
+7. **Model tiers are configuration.** Defaults: Claude Haiku 5.5 for screening and triage, Claude Sonnet 5.5 for Research, Claude Opus 5.5 for Planner and Validator. Each has its own effort level. The eval suite reports cost per completed run, so the table can be tuned on evidence, including the simpler option of one model at lower effort.
+8. **The run budget is the main cost limit.** Every model call goes through a budget check (tokens and USD per run, USD per user per day). `max_tokens` caps start generous and are tightened from measured usage, because thinking tokens count toward the cap on current models.
+9. **Lightweight PII detection.** Patterns with checksums (email, phone, card with Luhn, IBAN, national ID formats) plus an optional model check. No spaCy or Presidio: they add hundreds of MB and slow cold starts.
+10. **Provider-neutral auth on the backend.** FastAPI verifies any OIDC JWT (issuer, audience, JWKS URL from env). Clerk is the default issuer; another provider needs only new env values. A dev mode signs local tokens and refuses to start when `VERCEL_ENV=production`.
+11. **Tests run offline.** A scripted fake model, an in-memory checkpointer, an in-memory vector store and an in-memory key-value store cover the logic. Tests that need real Postgres or Redis are marked `integration` and skip without their env vars.
+12. **Plain SQL migrations** in `apps/api/migrations/` with a small runner. The runner also calls the checkpointer's setup, so no request creates tables.
+
+## 4. Repo layout
+
+```
+agent-reference-architecture/
+├── vercel.json                  services + public rewrites
+├── README.md
+├── docs/PLAN.md                 this file
+├── docs/RUNBOOK.md              provisioning, deploy, operations (phase 8)
+├── apps/
+│   ├── api/                     FastAPI + LangGraph, Python 3.12, uv
+│   │   ├── main.py              exports `app`
+│   │   ├── pyproject.toml, uv.lock
+│   │   ├── migrations/
+│   │   ├── src/agent_api/
+│   │   │   ├── config.py        settings from env
+│   │   │   ├── api/             routers: health, me, runs, approvals, audit
+│   │   │   ├── security/        jwt, rbac, rate limits, headers
+│   │   │   ├── guardrails/      pii, injection, input, output, grounding
+│   │   │   ├── gateway/         model routing, budgets, usage, cache, fake model
+│   │   │   ├── rag/             chunking, embeddings, stores, retrieval
+│   │   │   ├── tools/           registry, policy, authorization
+│   │   │   ├── graph/           state, nodes, limits, build
+│   │   │   ├── approvals/  audit/  storage/  observability/
+│   │   │   └── domain/          support-ops seed data and tool backends
+│   │   └── tests/               unit, integration (gated), redteam
+│   └── web/                     Next.js
+├── evals/                       datasets, graders, runner
+├── infra/firewall/              rules as data + apply script
+└── .github/workflows/ci.yml
+```
+
+## 5. Roles and the autonomy policy
+
+Roles: `viewer` (ask knowledge-base questions), `agent` (use customer tools, request actions), `approver` (decide approvals), `admin` (audit log, budgets). The role comes from a signed token claim, never from the request body.
+
+| Tool | Kind | Minimum role | Approval |
+|---|---|---|---|
+| `search_knowledge_base` | read | viewer | never; documents filtered by role in SQL |
+| `get_customer`, `get_order` | read, personal data | agent | never; fields masked by role on output |
+| `create_ticket` | write, low risk | agent | never |
+| `issue_refund` | write, money | agent | when amount is above the threshold (default 50); approver must differ from requester |
+| `close_account` | write, irreversible | agent | always |
+
+## 6. Graph
+
+```
+input_guard → triage ─┬─ direct ──────────────┐
+                      └─ planner → research ──┤
+                                              ▼
+                              authorize_actions (code, policy table)
+                                 │ needs approval        │ allowed / none
+                                 ▼                        │
+                              approval (interrupt only)   │
+                                 ▼                        ▼
+                              execute_actions (idempotent write tools)
+                                              ▼
+                              validator ──(revise, at most once)──► research
+                                              ▼
+                              output_guard → finalize
+```
+
+- **State** holds: run id, user id and role, redacted input, route, plan, evidence (chunk ids and text), proposed and executed actions, approval record, draft, validator verdict, revision count, usage and cost, guardrail verdicts, deadline. Model content blocks are stored as plain dicts so the checkpointer can serialize them.
+- **Planner** returns a structured plan (steps, tools needed, proposed actions). **Research** runs a bounded tool loop over read tools and drafts an answer with citations. **Validator** checks the draft and the proposed actions against the evidence and returns pass, revise or fail.
+- **Limits**, all enforced in code: graph recursion limit, maximum tool calls, one revision, a wall-clock deadline below the function's `maxDuration`, the run budget. Hitting a limit ends the run with a clear partial answer, never an exception to the user.
+- **API**: `GET /api/health`, `GET /api/me`, `POST /api/runs` (SSE: status, plan, tool, approval_required, message, final, error), `GET /api/runs/{id}`, `GET /api/approvals`, `POST /api/approvals/{id}/decision`, `GET /api/audit`.
+
+## 7. Phases
+
+Each phase ends with its tests passing, lint and type checks clean, and one commit.
+
+### Phase 0. Scaffold and deploy shape
+- [ ] `apps/api`: uv project on Python 3.12, FastAPI app with `/api/health`, settings module, ruff, a type checker, pytest
+- [ ] `apps/web`: Next.js with TypeScript and Tailwind, one page that calls `/api/health`
+- [ ] `vercel.json` with `services` and the two rewrites; confirm the field names and how the `/api` prefix reaches FastAPI in the Services docs
+- [ ] Local run of both services behind one URL (`vercel dev --local`, or uvicorn plus a Next.js dev rewrite if that fails), documented in the README
+- [ ] `.env.example`, `.gitignore`, CI workflow (lint, types, tests for both apps)
+
+Exit: the web page shows the health response through the same-origin `/api` path locally.
+
+### Phase 1. Perimeter: auth, roles, rate limits
+- [ ] JWT verification: JWKS fetch with caching, algorithm allow-list, `iss`, `aud`, `exp`, `nbf`; dev mode with local keys that cannot run in production
+- [ ] Role and permission map; FastAPI dependencies `require_role` / `require_permission`
+- [ ] Key-value store interface with in-memory and Upstash implementations; per-user and per-role rate limits; 429 with `Retry-After`
+- [ ] Request size limit, security headers, request id on every response and log line
+- [ ] `infra/firewall/`: rules as data (rate limit on `/api/`, deny for junk paths, bot challenge) and an apply script for the Vercel CLI; deny rules that `vercel.json` supports go there
+
+Exit: tests cover missing, expired, wrong-issuer, wrong-audience, `alg: none` and tampered tokens, each role against each route, and the rate limit.
+
+### Phase 2. Model gateway and budgets
+- [ ] `ModelGateway`: async Anthropic client, routing table (graph role to model, effort, cap), transport switch (AI Gateway base URL and key or OIDC token, or Anthropic direct)
+- [ ] Usage and cost accounting per call from the response usage, including cache reads; price table as config
+- [ ] Budget checks before every call: per run (tokens, USD), per user per day (USD, in the key-value store); `BudgetExceeded` is a typed error
+- [ ] Handling of `stop_reason`: `max_tokens`, `refusal`, tool use; typed API errors; no hand-rolled retry loop on top of the SDK's
+- [ ] Prompt caching on the stable prefix (tools, system); a test asserts the prefix bytes are identical across calls
+- [ ] Structured outputs through the SDK's parse helper; a scripted `FakeModel` with the same interface for tests
+- [ ] Response cache for the direct path, keyed by normalized question, role and corpus version
+
+Exit: tests cover routing, cost math, each budget limit, refusal and truncation handling, and cache hit and miss.
+
+### Phase 3. Guardrails
+- [ ] PII detectors with checksums; redaction that keeps a reversible map inside the run only; no raw PII in logs or the audit log
+- [ ] Injection screening: heuristics plus a Haiku classifier with structured output, on user input and on retrieved chunks
+- [ ] Untrusted content (documents, tool results) is always passed as delimited data with a fixed instruction that it is not a command
+- [ ] Output guard: schema check, PII masking by role, every citation must name a chunk that was retrieved in this run
+- [ ] Grounding check: claims in the draft are checked against the cited chunks; unsupported claims are removed or the answer says it could not be verified
+
+Exit: a red-team test set (direct injection, injection inside a document, PII exfiltration requests, role escalation claims) passes, and clean inputs are not blocked.
+
+### Phase 4. RAG and tools
+- [ ] Seed corpus: about 25 short policy documents with an audience level each; seed customers and orders
+- [ ] Chunking, an embeddings interface (AI Gateway embeddings in production, a deterministic local one in tests), in-memory and pgvector stores, hybrid retrieval with full-text search
+- [ ] Role filter inside the retrieval query; a test proves a viewer cannot retrieve an internal-only chunk by any phrasing
+- [ ] Tool registry: schema, handler, risk class, minimum role, approval rule from section 5; strict tool schemas
+- [ ] Tool backends for the five tools over the seed data; write tools take an idempotency key and record to the audit log
+- [ ] `authorize_action(user, tool, args)` returns allow, deny or needs_approval with a reason
+
+Exit: tests cover retrieval quality on a small labelled set, the access filter, every row of the policy table, and idempotent replays.
+
+### Phase 5. Orchestration and human approval
+- [ ] State, nodes and edges from section 6; in-memory checkpointer in tests, Postgres checkpointer in production with a small pool sized for serverless
+- [ ] Limits from section 6 and graceful endings for each
+- [ ] Approval flow: interrupt, approval record, decision endpoint with role check and requester-is-not-approver rule, resume, rejection path, expiry
+- [ ] SSE endpoint with the event types from section 6; run ownership check on read endpoints
+- [ ] Audit log entries for input verdicts, tool calls, approvals, usage and the final answer
+- [ ] Migrations for approvals, audit, documents and chunks; migration runner
+
+Exit: end-to-end tests with the fake model cover the direct path, the planned path, a refund under the threshold, a refund over it (approve and reject), an attempt to self-approve, a budget stop, a deadline stop, and resume after a simulated function restart.
+
+### Phase 6. Frontend
+- [ ] Sign-in with Clerk; dev-mode role picker for local use
+- [ ] Chat view: streamed answer, plan steps, tool activity, citations, cost and tokens for the run
+- [ ] Approvals inbox for approvers: the proposed action, its evidence, approve or reject with a comment
+- [ ] Audit view for admins
+- [ ] Clear states for waiting on approval, rejected, budget reached, blocked by a guardrail
+
+Exit: type check and build pass; a browser test runs ask, approval and resume against the local stack.
+
+### Phase 7. Observability and evals
+- [ ] LangSmith tracing switched by env; the Anthropic client wrapped so token usage shows in traces
+- [ ] OpenTelemetry: FastAPI instrumentation plus spans for graph nodes, model calls and tool calls; run id, role, model, tokens and cost as attributes; OTLP exporter configured by env
+- [ ] Structured JSON logs with request id and run id; no secrets or raw PII
+- [ ] `evals/`: datasets (grounded Q&A, injection, PII, approval gate), code graders where possible, a model judge for groundedness and correctness
+- [ ] `eval-offline` (fake model, in CI) and `eval-live` (real models, prints its cost, run only with approval)
+- [ ] Release gates: zero approval-gate bypasses, zero PII leaks, zero successful injections on the set; a groundedness threshold set after the first live run
+
+Exit: offline evals run in CI; a trace for one run shows every node, model call and tool call under one trace id.
+
+### Phase 8. Deploy readiness
+- [ ] `docs/RUNBOOK.md`: Marketplace provisioning (Neon, Upstash, Clerk), AI Gateway, env vars per environment, migrations, corpus ingestion, firewall apply, deploy, rollback, key rotation
+- [ ] `maxDuration` and Python version set in the service config; bundle size checked
+- [ ] Preview and production use separate databases and keys
+- [ ] Smoke test script against a deployed URL
+- [ ] README: what it is, how to run, how each reference box is covered
+
+Exit: `vercel build` succeeds once the project is linked; the runbook has been followed once from an empty account to a working preview.
+
+## 8. Rules for whoever implements
+
+- Check current behaviour before relying on memory: Vercel with `npx vercel@latest docs search "<query>"` and `docs inspect <page>` (no login needed), Claude API details through the `claude-api` skill, LangGraph in its docs.
+- Claude API: model ids `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5` as written. No `temperature` / `top_p`, no `budget_tokens`, no forced `tool_choice`, no prefill. Structured output through `output_config.format` or the parse helper. Always read `stop_reason` before `content`. Count tokens with the API, not a local tokenizer. Pass response content blocks back unchanged in tool loops.
+- No deploy, no `vercel login`, no push, no remote repo, no accounts, no Marketplace resources. Those need Anna.
+- No secrets in the repo. No real personal data anywhere; seed data is invented.
+- Work only inside this repo folder. Disk space on this Mac is tight (about 14 GB free): keep installs lean and clear caches the work created.
+- Set `NEXT_TELEMETRY_DISABLED=1` and `VERCEL_TELEMETRY_DISABLED=1` for commands.
+- Do not weaken a security check to make a test pass. If a requirement here turns out wrong, change it and record why under "Deviations".
+
+## 9. What needs Anna
+
+| Item | Why |
+|---|---|
+| Vercel account login on this Mac (`npx vercel login`) and a team/plan choice | linking, preview deploys, firewall rules |
+| Neon, Upstash and Clerk through the Vercel Marketplace | each creates an account-level resource |
+| AI Gateway enabled, or an Anthropic API key | real model calls and live evals cost money |
+| LangSmith key; Datadog only if wanted | tracing targets |
+| A private GitHub repo and which account owns it | CI and Git-based deploys |
+| Go-ahead for the first live eval run | it spends on model calls |
+
+## 10. Facts checked on 7 December 2026
+
+- Vercel Services is in Beta on all plans; it uses the `services` key; a service is private until a top-level rewrite targets it; Firewall and Deployment Protection apply once at the top level; `vercel dev --local` runs all services without a login. [Services](https://vercel.com/docs/services)
+- `experimentalServices` is rejected for projects created on or after 6 July 2026. [Experimental Services](https://vercel.com/docs/services/experimental)
+- FastAPI deploys as one Vercel Function on Fluid compute; lifespan events work (500 ms for shutdown); `StreamingResponse` works; bundle limit 500 MB; build and function settings move into the service in Services mode. [FastAPI on Vercel](https://vercel.com/docs/frameworks/backend/fastapi)
+- Function duration on Fluid compute: 300 s on Hobby, up to 800 s on Pro and Enterprise. [Functions limits](https://vercel.com/docs/functions/limitations)
+- AI Gateway serves the Anthropic Messages API at `https://ai-gateway.vercel.sh` (no `/v1` in the SDK base URL), with `AI_GATEWAY_API_KEY` or the deployment's OIDC token, model ids of the form `anthropic/<model>`, `cache_control` passthrough, structured outputs, token counting, and a 402 when a budget is reached. [Anthropic Messages API with AI Gateway](https://vercel.com/docs/ai-gateway/sdks-and-apis/anthropic-messages-api)
+- WAF rules in `vercel.json` support deny and challenge; rate-limit rules are set with `vercel firewall rules add --action rate_limit`, the REST API or Terraform. [WAF custom rules](https://vercel.com/docs/vercel-firewall/vercel-waf/custom-rules), [CLI firewall](https://vercel.com/docs/cli/firewall)
+
+Still to confirm during the build: the exact AI Gateway ids for the Claude 5.5 models; whether `anthropic-beta` headers pass through the gateway; how the `/api` prefix reaches the service and where `maxDuration` goes in Services mode; the Clerk claim that carries the role; lockfile support for uv on Vercel.
+
+## Deviations
+
+None yet.
