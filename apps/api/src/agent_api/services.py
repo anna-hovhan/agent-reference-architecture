@@ -5,6 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from agent_api.config import Settings
+from agent_api.gateway.budget import DailySpend, RunLimits
+from agent_api.gateway.cache import ResponseCache
+from agent_api.gateway.gateway import ModelGateway, build_gateway
+from agent_api.gateway.pricing import usd_to_micro
 from agent_api.security.jwt import DevTokenIssuer, RemoteJWKS, TokenVerifier
 from agent_api.security.ratelimit import RateLimiter
 from agent_api.storage.kv import InMemoryKeyValueStore, KeyValueStore, UpstashKeyValueStore
@@ -16,6 +20,9 @@ class AppServices:
     kv: KeyValueStore
     rate_limiter: RateLimiter
     verifier: TokenVerifier | None
+    gateway: ModelGateway
+    daily_spend: DailySpend
+    response_cache: ResponseCache
     dev_issuer: DevTokenIssuer | None = None
     _closers: list[object] = field(default_factory=list)
 
@@ -24,6 +31,13 @@ class AppServices:
             close = getattr(obj, "aclose", None)
             if close is not None:
                 await close()
+
+    def run_limits(self) -> RunLimits:
+        return RunLimits(
+            max_tokens=self.settings.run_max_tokens,
+            max_micro_usd=usd_to_micro(self.settings.run_max_usd),
+            user_daily_max_micro_usd=usd_to_micro(self.settings.user_daily_max_usd),
+        )
 
 
 def build_kv(settings: Settings) -> KeyValueStore:
@@ -68,14 +82,22 @@ def build_services(
     *,
     kv: KeyValueStore | None = None,
     verifier: TokenVerifier | None = None,
+    gateway: ModelGateway | None = None,
 ) -> AppServices:
     store = kv or build_kv(settings)
     built_verifier, dev_issuer, closers = build_verifier(settings)
+    daily = DailySpend(store)
+    model_gateway = gateway or build_gateway(settings, daily)
     return AppServices(
         settings=settings,
         kv=store,
         rate_limiter=RateLimiter(store, window_seconds=settings.rate_limit_window_seconds),
         verifier=verifier or built_verifier,
+        gateway=model_gateway,
+        daily_spend=daily,
+        response_cache=ResponseCache(
+            store, ttl_seconds=settings.response_cache_ttl_seconds, corpus_version=settings.corpus_version
+        ),
         dev_issuer=dev_issuer,
-        _closers=[*closers, store],
+        _closers=[*closers, model_gateway, store],
     )

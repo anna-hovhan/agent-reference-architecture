@@ -14,7 +14,7 @@ from typing import Any
 
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from agent_api.observability.context import request_id_var
+from agent_api.observability.context import request_id_var, vercel_oidc_token_var
 
 logger = logging.getLogger(__name__)
 
@@ -63,6 +63,7 @@ class RequestContextMiddleware:
             incoming if incoming and _VALID_REQUEST_ID.match(incoming) else "req_" + secrets.token_hex(12)
         )
         token = request_id_var.set(request_id)
+        oidc_token = vercel_oidc_token_var.set(_header(scope, b"x-vercel-oidc-token"))
         started = time.perf_counter()
         status: dict[str, int] = {"code": 0}
 
@@ -87,6 +88,7 @@ class RequestContextMiddleware:
                     "vercel_id": _header(scope, b"x-vercel-id"),
                 },
             )
+            vercel_oidc_token_var.reset(oidc_token)
             request_id_var.reset(token)
 
 

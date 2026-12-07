@@ -131,13 +131,13 @@ Exit: the web page shows the health response through the same-origin `/api` path
 Exit: tests cover missing, expired, wrong-issuer, wrong-audience, `alg: none` and tampered tokens, each role against each route, and the rate limit.
 
 ### Phase 2. Model gateway and budgets
-- [ ] `ModelGateway`: async Anthropic client, routing table (graph role to model, effort, cap), transport switch (AI Gateway base URL and key or OIDC token, or Anthropic direct)
-- [ ] Usage and cost accounting per call from the response usage, including cache reads; price table as config
-- [ ] Budget checks before every call: per run (tokens, USD), per user per day (USD, in the key-value store); `BudgetExceeded` is a typed error
-- [ ] Handling of `stop_reason`: `max_tokens`, `refusal`, tool use; typed API errors; no hand-rolled retry loop on top of the SDK's
-- [ ] Prompt caching on the stable prefix (tools, system); a test asserts the prefix bytes are identical across calls
-- [ ] Structured outputs through the SDK's parse helper; a scripted `FakeModel` with the same interface for tests
-- [ ] Response cache for the direct path, keyed by normalized question, role and corpus version
+- [x] `ModelGateway`: async Anthropic client, routing table (graph role to model, effort, cap), transport switch (AI Gateway base URL and key or OIDC token, or Anthropic direct)
+- [x] Usage and cost accounting per call from the response usage, including cache reads; price table as config
+- [x] Budget checks before every call: per run (tokens, USD), per user per day (USD, in the key-value store); `BudgetExceeded` is a typed error
+- [x] Handling of `stop_reason`: `max_tokens`, `refusal`, tool use; typed API errors; no hand-rolled retry loop on top of the SDK's
+- [x] Prompt caching on the stable prefix (tools, system); a test asserts the prefix bytes are identical across calls
+- [x] Structured outputs through the SDK's parse helper; a scripted `FakeModel` with the same interface for tests
+- [x] Response cache for the direct path, keyed by normalized question, role and corpus version
 
 Exit: tests cover routing, cost math, each budget limit, refusal and truncation handling, and cache hit and miss.
 
@@ -262,3 +262,14 @@ Phase 1:
 6. **Junk-path deny rules live in `vercel.json` `routes`** (mirrored from `infra/firewall/rules.json`, checked by a test); rate limits and managed bot rulesets go through `apply.py`. `vercel dev --local` accepts the config but does not enforce `mitigate` (the WAF runs at the edge), so the deny rules are verified only as data and patterns.
 7. **No top-level `headers` in `vercel.json`.** Whether `headers` combines with `routes` in Services mode is unconfirmed, so the API sets its own security headers (nosniff, frame deny, no-referrer, HSTS, CSP `default-src 'none'`, `no-store`) in ASGI middleware, where a test covers them.
 8. **The phase 5 routes exist now with their final permissions and answer 501.** This lets the route-by-role matrix be tested in phase 1; a test also fails if any `/api` route other than health and docs is reachable without a token.
+
+Phase 2:
+
+9. **Worst-case budget reservation.** Before each call the gateway counts the prompt with the API (`count_tokens`) and checks the worst case (every prompt token at the higher of the input and cache-write price, plus the full `max_tokens` at the output price) against all three limits. A run therefore never spends past its limit, at the cost of stopping one call early when caps are generous. If `count_tokens` fails, the check falls back to the output cap alone and logs a warning. `BUDGET_PREFLIGHT_COUNT_TOKENS=false` turns the extra request off.
+10. **Money is integer micro-USD**, rounded up per call, so budgets add up exactly and the daily counter is one `INCRBY` in the key-value store (UTC day, 48 h expiry).
+11. **The deadline is per invocation, not per run.** A run resumed after an approval gets a fresh `RUN_DEADLINE_SECONDS` (default 240, required to be at least 20 s under `FUNCTION_MAX_DURATION_SECONDS`, default 300 for Hobby). Each model call's timeout is the time left; with under a minute left the SDK does not retry.
+12. **The fake model is an HTTP transport** under the real `AsyncAnthropic` client, not a stub of the gateway. It also enforces the API rules (no sampling parameters, thinking budgets, forced tool choice or prefill; content blocks passed back unchanged), so a regression fails a test instead of a production call. `MODEL_TRANSPORT=fake` is refused on deployments.
+13. **AI Gateway credentials are attached per call.** An `AI_GATEWAY_API_KEY` wins; otherwise the OIDC token from the request's `x-vercel-oidc-token` header, then `VERCEL_OIDC_TOKEN`. The client is built with a placeholder credential so the SDK never picks up `ANTHROPIC_API_KEY` from the environment and sends it to the gateway.
+14. **Server-side refusal fallback is not enabled.** It is a beta (`fallbacks`), Haiku 5.5 has none, and whether AI Gateway passes `anthropic-beta` headers is unconfirmed. A refusal is a typed `ModelRefused` that ends the run with a recorded reason.
+15. **Haiku 5.5 cache prices are derived**, not listed: cache read 0.1x and 5-minute write 1.25x of the input price, scaled up for prompts above 100K tokens. The price table is a setting (`MODEL_PRICES`).
+

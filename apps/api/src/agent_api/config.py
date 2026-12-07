@@ -89,6 +89,48 @@ class Settings(BaseSettings):
     )
     kv_key_prefix: str = "sopc:"
 
+    # --- model gateway ----------------------------------------------------------------------
+    # "gateway": Vercel AI Gateway (Anthropic Messages API at ai_gateway_base_url).
+    # "direct": the Anthropic API. "fake": the scripted offline model (never on a deployment).
+    model_transport: Literal["gateway", "direct", "fake"] = "gateway"
+    ai_gateway_base_url: str = "https://ai-gateway.vercel.sh"
+    # Local runs use an AI Gateway API key; on Vercel the deployment's OIDC token is used.
+    ai_gateway_api_key: SecretStr | None = Field(
+        default=None, validation_alias=AliasChoices("AI_GATEWAY_API_KEY", "AI_GATEWAY_KEY")
+    )
+    vercel_oidc_token: SecretStr | None = None
+    anthropic_api_key: SecretStr | None = None
+    anthropic_base_url: str | None = None
+    # SDK retries (it backs off and honours retry-after); no retry loop is layered on top.
+    model_max_retries: int = 2
+    # JSON object that overrides entries of the routing table, for example
+    # {"research": {"model": "opus", "effort": "high", "max_tokens": 16000}}.
+    model_routes: dict[str, dict[str, object]] = Field(default_factory=dict)
+    # JSON object that overrides entries of the price table (USD per million tokens).
+    model_prices: dict[str, dict[str, str]] = Field(default_factory=dict)
+    # Upper bound of the input-token estimate: ask the API (count_tokens) before each call.
+    budget_preflight_count_tokens: bool = True
+
+    # --- budgets and run limits ---------------------------------------------------------------
+    run_max_tokens: int = 400_000
+    run_max_usd: str = "1.00"
+    user_daily_max_usd: str = "10.00"
+    # Wall-clock limit for one invocation of a run (a resume gets a fresh one). It must stay well
+    # under the function's maxDuration: 300 s on the Hobby plan.
+    run_deadline_seconds: int = 240
+    # The function's maxDuration (300 s on Hobby, up to 800 s on Pro). The deadline must leave at
+    # least 20 s of it for streaming the ending and saving the checkpoint.
+    function_max_duration_seconds: int = 300
+    response_cache_ttl_seconds: int = 3600
+    # Bump when the knowledge base changes, so cached answers from the old corpus are not served.
+    corpus_version: str = "1"
+
+    # --- database ---------------------------------------------------------------------------
+    # Neon's integration sets DATABASE_URL; POSTGRES_URL is the older Vercel Postgres name.
+    database_url: SecretStr | None = Field(
+        default=None, validation_alias=AliasChoices("DATABASE_URL", "POSTGRES_URL")
+    )
+
     # --- derived ----------------------------------------------------------------------------
     @property
     def environment(self) -> Environment:
@@ -157,6 +199,16 @@ class Settings(BaseSettings):
         jwks = self.resolved_jwks_url
         if jwks and self.is_deployed and not jwks.startswith("https://"):
             raise ValueError("The JWKS URL must use https on deployed environments")
+        return self
+
+    @model_validator(mode="after")
+    def _check_model_configuration(self) -> Settings:
+        if self.model_transport == "fake" and self.is_deployed:
+            raise ValueError("MODEL_TRANSPORT=fake is refused on preview and production deployments")
+        if not 0 < self.run_deadline_seconds <= self.function_max_duration_seconds - 20:
+            raise ValueError(
+                "RUN_DEADLINE_SECONDS must be positive and at least 20 s under the function limit"
+            )
         return self
 
     @model_validator(mode="after")
