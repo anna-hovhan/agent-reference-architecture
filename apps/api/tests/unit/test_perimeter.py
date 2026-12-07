@@ -36,7 +36,7 @@ def test_oversized_streamed_body(idp: FakeIdentityProvider) -> None:
             headers={**bearer(idp.token()), "content-type": "application/json"},
         )
     assert response.status_code == 404
-    assert streamed.status_code in (413, 501)
+    assert streamed.status_code == 413
 
 
 def test_non_numeric_content_length_is_rejected(idp: FakeIdentityProvider) -> None:

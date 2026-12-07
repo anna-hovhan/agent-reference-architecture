@@ -148,6 +148,13 @@ class Settings(BaseSettings):
     refund_approval_threshold: str = "50"
     idempotency_ttl_seconds: int = 7 * 86_400
 
+    # --- Orchestration (phase 5) ---
+    run_max_tool_calls: int = 8
+    run_max_revisions: int = 1
+    graph_recursion_limit: int = 40
+    approval_ttl_seconds: int = 86_400
+    max_question_chars: int = 4_000
+
     # --- derived ----------------------------------------------------------------------------
     @property
     def environment(self) -> Environment:

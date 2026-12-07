@@ -108,6 +108,14 @@ def test_missing_role_is_forbidden(client: TestClient, idp: FakeIdentityProvider
     assert body["error"]["code"] == "forbidden"  # type: ignore[index]
 
 
+def test_role_only_from_the_configured_claim(client: TestClient, idp: FakeIdentityProvider) -> None:
+    """A Clerk token before the `role` claim is saved: metadata elsewhere in the token grants nothing."""
+    token = idp.token(role=None, public_metadata={"role": "admin"}, metadata={"role": "admin"})
+    status, body = _me(client, token)
+    assert status == 403
+    assert body["error"]["code"] == "forbidden"  # type: ignore[index]
+
+
 @pytest.mark.parametrize("role", ["superuser", "", 7, ["admin"], {"name": "admin"}])
 def test_unknown_role_is_forbidden(client: TestClient, idp: FakeIdentityProvider, role: object) -> None:
     assert _me(client, idp.token(role=role))[0] == 403

@@ -63,6 +63,6 @@ testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 markers = [
-    "integration: needs a real Postgres (embedded pgserver or DATABASE_URL) or Upstash; skipped when unavailable",
+    "integration: needs a real Postgres (TEST_DATABASE_URL, else embedded pgserver) or Upstash; skipped when unavailable",
 ]
 addopts = "-ra --strict-markers"

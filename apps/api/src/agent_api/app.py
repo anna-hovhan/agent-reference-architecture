@@ -15,7 +15,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from agent_api import __version__
-from agent_api.api import dev, health, me, placeholders
+from agent_api.api import approvals, audit, dev, health, me, runs
 from agent_api.api.errors import install_error_handlers
 from agent_api.config import Settings, get_settings
 from agent_api.observability.logging import configure_logging
@@ -55,7 +55,9 @@ def create_app(settings: Settings | None = None, services: AppServices | None = 
 
     app.include_router(health.router, prefix=API_PREFIX, tags=["health"])
     app.include_router(me.router, prefix=API_PREFIX, tags=["identity"])
-    app.include_router(placeholders.router, prefix=API_PREFIX)
+    app.include_router(runs.router, prefix=API_PREFIX)
+    app.include_router(approvals.router, prefix=API_PREFIX)
+    app.include_router(audit.router, prefix=API_PREFIX)
     if settings.auth_mode == "dev":
         app.include_router(dev.router, prefix=API_PREFIX, tags=["dev"])
 

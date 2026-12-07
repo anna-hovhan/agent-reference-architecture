@@ -31,6 +31,10 @@ class Retriever:
         self._embeddings = embeddings
         self._store = store
 
+    @property
+    def store(self) -> ChunkStore:
+        return self._store
+
     async def ingest(self, documents: list[Document] = DOCUMENTS) -> str:
         chunks: list[Chunk] = [c for doc in documents for c in chunk_document(doc)]
         vectors = await self._embeddings.embed([f"{c.title}. {c.text}" for c in chunks])

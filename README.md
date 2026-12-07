@@ -61,6 +61,33 @@ cd apps/web && API_DEV_ORIGIN=http://127.0.0.1:8000 npm run dev
 `API_DEV_ORIGIN` turns on a dev-only Next.js rewrite of `/api/*` to uvicorn. It is never active
 in production, where the Vercel rewrite handles `/api` before Next.js sees the request.
 
+## Database
+
+Without `DATABASE_URL` everything stays in memory. With Postgres (Neon in production), apply the
+migrations and load the seed knowledge base once per database, from `apps/api`:
+
+```bash
+uv run python -m agent_api.storage.migrate            # reads DATABASE_URL_UNPOOLED, else DATABASE_URL
+uv run python -m agent_api.storage.migrate --no-ingest  # migrations only
+```
+
+The command records a checksum per migration file and refuses one that changed after it was
+applied, then sets up the LangGraph checkpointer tables and upserts the corpus.
+
+## Using the API
+
+Every route except `/api/health` needs a bearer token whose role claim is `viewer`, `agent`,
+`approver` or `admin`. Locally, `POST /api/dev/token` issues one.
+
+| Route | Who | What |
+|---|---|---|
+| `POST /api/runs` `{"question": "..."}` | any role | starts a run; Server-Sent Events: `status`, `plan`, `tool`, `approval_required`, `message`, `final`, `error` |
+| `GET /api/runs/{id}` | the requester (admins: any run) | the run's status, actions, answer and usage |
+| `POST /api/runs/{id}/resume` | the requester | continues a run after its approvals are decided (SSE) |
+| `GET /api/approvals?status=pending` | approver, admin | approval records with the proposed action and its evidence |
+| `POST /api/approvals/{id}/decision` `{"decision": "approve"}` | approver, admin, not the requester | decides once |
+| `GET /api/audit?run_id=...` | admin | the redacted, append-only audit trail |
+
 ## Tests and checks
 
 ```bash
@@ -68,14 +95,17 @@ in production, where the Vercel rewrite handles `/api` before Next.js sees the r
 cd apps/api
 uv run ruff check . && uv run ruff format --check .
 uv run mypy
-uv run pytest
+uv run pytest          # unit, end-to-end (scripted fake model) and Postgres tests
 
 # Web
 cd apps/web
 npm run lint && npm run typecheck && npm test && npm run build
 ```
 
-CI (`.github/workflows/ci.yml`) runs the same commands for both apps.
+No test calls a real model, database service or login. The Postgres tests use an embedded
+Postgres 16 with pgvector (`pgserver`, a dev dependency), or `TEST_DATABASE_URL` if it is set;
+they skip when neither is available. CI (`.github/workflows/ci.yml`) runs the same commands for
+both apps.
 
 ## Edge rules
 

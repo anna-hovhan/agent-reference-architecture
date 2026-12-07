@@ -161,12 +161,12 @@ Exit: a red-team test set (direct injection, injection inside a document, PII ex
 Exit: tests cover retrieval quality on a small labelled set, the access filter, every row of the policy table, and idempotent replays.
 
 ### Phase 5. Orchestration and human approval
-- [ ] State, nodes and edges from section 6; in-memory checkpointer in tests, Postgres checkpointer in production with a small pool sized for serverless
-- [ ] Limits from section 6 and graceful endings for each
-- [ ] Approval flow: interrupt, approval record, decision endpoint with role check and requester-is-not-approver rule, resume, rejection path, expiry
-- [ ] SSE endpoint with the event types from section 6; run ownership check on read endpoints
-- [ ] Audit log entries for input verdicts, tool calls, approvals, usage and the final answer
-- [ ] Migrations for approvals, audit, documents and chunks; migration runner
+- [x] State, nodes and edges from section 6; in-memory checkpointer in tests, Postgres checkpointer in production with a small pool sized for serverless
+- [x] Limits from section 6 and graceful endings for each
+- [x] Approval flow: interrupt, approval record, decision endpoint with role check and requester-is-not-approver rule, resume, rejection path, expiry
+- [x] SSE endpoint with the event types from section 6; run ownership check on read endpoints
+- [x] Audit log entries for input verdicts, tool calls, approvals, usage and the final answer
+- [x] Migrations for approvals, audit, documents and chunks; migration runner
 
 Exit: end-to-end tests with the fake model cover the direct path, the planned path, a refund under the threshold, a refund over it (approve and reject), an attempt to self-approve, a budget stop, a deadline stop, and resume after a simulated function restart.
 
@@ -243,10 +243,19 @@ Confirmed by the project owner (7 December 2026):
 - The database will be in Frankfurt (`fra1`); the API service should run in the same region.
 - Expected env var names: Neon sets `DATABASE_URL` (and `PG*`); Clerk sets `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY`; AI Gateway uses `AI_GATEWAY_API_KEY` locally and the deployment's OIDC token on Vercel. Upstash names are not confirmed yet. Every name stays configurable in settings.
 
+Confirmed by the project owner (8 December 2026):
+
+- Neon Postgres and Upstash Redis exist in `fra1`, and a Clerk application exists, all from the Vercel Marketplace. The project folder stays unlinked.
+- Neon also sets `DATABASE_URL_UNPOOLED`. The migration command uses it (deviation 22); requests use the pooled `DATABASE_URL`.
+- The Clerk session token carries the role as a `role` claim taken from `public_metadata.role` (the default `OIDC_ROLE_CLAIM=role`). Until that claim is saved in Clerk, tokens have no role, and the API refuses them with 403 (logged reason `no_role`); it never assumes a role and never reads one from another claim (`test_missing_role_is_forbidden`, `test_role_only_from_the_configured_claim`).
+- `vercel env pull` returns `[SENSITIVE]` for the secret values, so local work and tests stay on the fakes and the embedded Postgres.
+
 Still to confirm during the build (settled items moved to the lists above):
 
 - Whether `anthropic-beta` headers pass through AI Gateway.
-- Which Clerk claim carries the role. Clerk session tokens carry no role by default; a custom session-token claim (for example from the user's public metadata) has to add it. The claim name is a setting (`OIDC_ROLE_CLAIM`, dotted paths allowed), so this is a Clerk dashboard step for the owner, not a code change.
+- That the Clerk session-token claim `role` is saved (owner step in the Clerk dashboard); tokens are refused until it is.
+- Which Upstash env names the Marketplace integration sets. Both `UPSTASH_REDIS_REST_URL`/`_TOKEN` and `KV_REST_API_URL`/`_TOKEN` are accepted.
+- That the Python build installs only the default dependency group, so `pgserver` (a dev dependency with Postgres binaries) stays out of the function bundle (phase 8 bundle check).
 - Where the region goes in Services mode. `vercel.json` sets the documented project-level `"regions": ["fra1"]`; the service-scoped `functions` block is documented as "function configuration scoped to the service", but no page shows `regions` inside a service. Check the deployed function's region after the first preview deploy, or set the default region in the project's Functions settings.
 - The `functions` glob for the FastAPI service's `maxDuration` (phase 8). On Fluid compute the Hobby default and maximum are both 300 s, so nothing is lost until then.
 
@@ -291,4 +300,21 @@ Phase 4:
 26. **Customer tools return masked contact details to every staff role** (first letter of the email, last four digits of phone and card). `get_customer` accepts an email placeholder such as `[EMAIL_1]`; only fields a tool declares resolvable are resolved through the run's PII vault, so ticket bodies and reasons keep redacted text.
 27. **Two idempotency layers.** The executor claims `idem:<run id>:<tool call id>` with SET NX before a write and stores the result; the backend also remembers the key, as a payment provider would. A backend refusal releases the key so a corrected call can run.
 28. **Real-Postgres tests use an embedded server.** `pgserver` (dev dependency, Postgres 16.2 with pgvector 0.6.2) runs the migration, pgvector and audit tests locally; `TEST_DATABASE_URL` points them elsewhere. They are marked `integration` and skip when no Postgres is available.
+
+Phase 5:
+
+29. **A resume endpoint, `POST /api/runs/{id}/resume` (SSE), was added.** Section 6 lists no route that continues a run. The decision endpoint only records the decision; the requester resumes, so the action runs under the requester's identity and the role on the requester's current token (the tool gate checks it again), and the approver's request stays short. Only the requester can resume; it is refused with 409 while any approval of the run is still pending.
+30. **One interrupt waits for every approval in the run.** An approval past its expiry is marked `expired` when someone tries to decide it (410) or when the requester resumes; expired and rejected actions are reported as `not_executed`. Approval ids derive from the run id and tool call id, so creating them is idempotent.
+31. **A revision only redrafts.** When the validator asks for a revision, research runs again with read tools only; write tools are neither offered nor recorded, so a revision cannot add a second refund after one was approved or executed.
+32. **The direct path skips the validator when there are no actions.** Section 6 sends every run through the validator. A one-lookup policy answer with no action gets the output guard's citation and grounding check instead, which saves an Opus call; the planned path and any run with actions go through the validator.
+33. **Limits that the graph cannot handle itself are handled by the run service.** Budget, deadline (checked before each model call), maximum tool calls and model errors end the run inside the graph through `finalize`. The recursion limit and a backstop timeout (run deadline plus 10 s) raise out of the graph; the service then marks the checkpoint finished (`update_state(..., as_node="finalize")`, so a stopped run cannot be resumed half-way), writes the audit entry and sends the final event. No path returns a 500 once the stream has started.
+34. **The Postgres checkpointer is created on first use**, because it binds to the running event loop, and it shares the request pool (pooled URL, prepared statements off). Its tables come from the migration command, not from request handling.
+35. **Run ownership comes from the checkpointed state.** Another user's run answers 404, not 403, so run ids cannot be probed. Admins can read any run; only the requester resumes.
+36. **The requester-is-not-approver rule is enforced in four places**: the route (approver role), the store's single conditional update, a database CHECK constraint, and the executor's grant check before the write.
+37. **The migration command also loads the corpus** (`--no-ingest` skips it). The in-memory store loads it on the first request.
+38. **The support backend is an in-process stand-in** for an external system (orders, refunds, tickets). On a deployment each function instance has its own copy; idempotency keys, approvals, checkpoints and the audit log are shared through Upstash and Postgres. A real backend is out of scope.
+39. **The answer arrives in one `message` event, after the output guard.** Tokens are not streamed, because the guard checks citations and grounding on the whole draft before anything is shown.
+40. **Approval records shown to approvers have their arguments redacted, and decision comments are redacted before they are stored.**
+41. **Fix found in phase 5:** with a real route reading the body, FastAPI turned an oversized streamed body into a 400. The body-size middleware now answers 413 whatever the app returns.
+42. **A client that disconnects stops its run.** Closing the stream cancels the graph; the service marks the checkpoint finished with `stop_reason: client_disconnected` and audits it, so an abandoned run is not left as `running`. Running on after the response ends would need a background mechanism on Vercel (`waitUntil`), which is not in this plan.
 

@@ -72,13 +72,38 @@ def main(argv: list[str] | None = None) -> int:
     configure_logging("INFO")
     args = argv if argv is not None else sys.argv[1:]
     # The direct connection, when Neon provides one: DDL does not belong behind the pooler.
+    args = [a for a in args if not a.startswith("--")]
     url = args[0] if args else (os.environ.get("DATABASE_URL_UNPOOLED") or os.environ.get("DATABASE_URL"))
     if not url:
         print("DATABASE_URL is not set", file=sys.stderr)
         return 2
     applied: list[Any] = asyncio.run(apply_migrations(url))
     print("applied:", ", ".join(applied) if applied else "nothing new")
+    if "--no-ingest" not in sys.argv[1:]:
+        chunks = asyncio.run(ingest_corpus(url))
+        print("knowledge base loaded, corpus version", chunks)
     return 0
+
+
+async def ingest_corpus(url: str) -> str:
+    """Load the seed corpus into `chunks` with the configured embeddings. Upserts, so running it
+    again after a corpus change updates the rows."""
+    from agent_api.config import Settings
+    from agent_api.rag.retrieval import Retriever
+    from agent_api.rag.store import PgVectorChunkStore
+    from agent_api.services import build_embeddings
+    from agent_api.storage.db import make_pool
+
+    embeddings = build_embeddings(Settings())
+    pool = make_pool(url, max_size=1)
+    await pool.open()
+    try:
+        return await Retriever(embeddings, PgVectorChunkStore(pool)).ingest()
+    finally:
+        await pool.close()
+        close = getattr(embeddings, "aclose", None)
+        if close is not None:
+            await close()
 
 
 if __name__ == "__main__":
