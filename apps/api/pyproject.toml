@@ -1,0 +1,66 @@
+[project]
+name = "agent-api"
+version = "0.1.0"
+description = "Support Ops Copilot API: FastAPI + LangGraph agent following the reference architecture"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "fastapi>=0.165",
+    "anthropic>=2.17,<3",
+    "langgraph>=1.2",
+    "langgraph-checkpoint-postgres>=3.2",
+    "psycopg[binary]>=3.3",
+    "psycopg-pool>=3.3",
+    "pydantic-settings>=2.6",
+    "pyjwt[crypto]>=2.10",
+    "httpx>=0.28",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9",
+    "pytest-asyncio>=1",
+    "ruff>=0.17",
+    "mypy>=2",
+    "uvicorn>=0.38",
+    "pgserver>=0.1.4",
+]
+
+[build-system]
+requires = ["uv_build>=0.10,<0.11"]
+build-backend = "uv_build"
+
+[tool.uv]
+# Only runtime dependencies are deployed; the dev group (tests, linters, embedded Postgres) is local and CI only.
+default-groups = ["dev"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "ASYNC", "RUF", "SIM", "PT"]
+ignore = ["S101"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S105", "S106", "S108", "S311"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+mypy_path = "src"
+packages = ["agent_api"]
+plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+module = ["pgserver.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+markers = [
+    "integration: needs a real Postgres (embedded pgserver or DATABASE_URL) or Upstash; skipped when unavailable",
+]
+addopts = "-ra --strict-markers"

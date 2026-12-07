@@ -113,11 +113,11 @@ input_guard → triage ─┬─ direct ─────────────�
 Each phase ends with its tests passing, lint and type checks clean, and one commit.
 
 ### Phase 0. Scaffold and deploy shape
-- [ ] `apps/api`: uv project on Python 3.12, FastAPI app with `/api/health`, settings module, ruff, a type checker, pytest
-- [ ] `apps/web`: Next.js with TypeScript and Tailwind, one page that calls `/api/health`
-- [ ] `vercel.json` with `services` and the two rewrites; confirm the field names and how the `/api` prefix reaches FastAPI in the Services docs
-- [ ] Local run of both services behind one URL (`vercel dev --local`, or uvicorn plus a Next.js dev rewrite if that fails), documented in the README
-- [ ] `.env.example`, `.gitignore`, CI workflow (lint, types, tests for both apps)
+- [x] `apps/api`: uv project on Python 3.12, FastAPI app with `/api/health`, settings module, ruff, a type checker, pytest
+- [x] `apps/web`: Next.js with TypeScript and Tailwind, one page that calls `/api/health`
+- [x] `vercel.json` with `services` and the two rewrites; confirm the field names and how the `/api` prefix reaches FastAPI in the Services docs
+- [x] Local run of both services behind one URL (`vercel dev --local`, or uvicorn plus a Next.js dev rewrite if that fails), documented in the README
+- [x] `.env.example`, `.gitignore`, CI workflow (lint, types, tests for both apps)
 
 Exit: the web page shows the health response through the same-origin `/api` path locally.
 
@@ -227,6 +227,14 @@ Exit: `vercel build` succeeds once the project is linked; the runbook has been f
 - Function duration on Fluid compute: 300 s on Hobby, up to 800 s on Pro and Enterprise. [Functions limits](https://vercel.com/docs/functions/limitations)
 - AI Gateway serves the Anthropic Messages API at `https://ai-gateway.vercel.sh` (no `/v1` in the SDK base URL), with `AI_GATEWAY_API_KEY` or the deployment's OIDC token, model ids of the form `anthropic/<model>`, `cache_control` passthrough, structured outputs, token counting, and a 402 when a budget is reached. [Anthropic Messages API with AI Gateway](https://vercel.com/docs/ai-gateway/sdks-and-apis/anthropic-messages-api)
 - WAF rules in `vercel.json` support deny and challenge; rate-limit rules are set with `vercel firewall rules add --action rate_limit`, the REST API or Terraform. [WAF custom rules](https://vercel.com/docs/vercel-firewall/vercel-waf/custom-rules), [CLI firewall](https://vercel.com/docs/cli/firewall)
+
+Confirmed during the build (7 December 2026, Vercel CLI 68.6.0, `vercel docs inspect`):
+
+- The `/api` prefix is **not** stripped: a service receives the original request path (`GET /api/users` reaches the service as `/api/users`). FastAPI mounts every router under `/api`. [Services routing](https://vercel.com/docs/services/routing)
+- In Services mode, `functions` (where `maxDuration` goes), `installCommand`, `buildCommand` and `framework` belong inside the service object, not at the top level. [Services](https://vercel.com/docs/services), [Service configuration reference](https://vercel.com/docs/services/config-reference)
+- Python version comes from `requires-python` in `pyproject.toml` or `.python-version`; 3.12 is the default, 3.13 and 3.14 are available. `pyproject.toml` with `uv.lock` is a supported dependency manifest. [Python runtime](https://vercel.com/docs/functions/runtimes/python)
+- Top-level `routes` (where `vercel.json` WAF `mitigate` rules live) can be used alongside `rewrites`. [vercel.json routes](https://vercel.com/docs/project-configuration/vercel-json#routes)
+- `vercel dev --local` ran both services with no login and applied the rewrites. Next.js 16 needs `allowedDevOrigins: ["127.0.0.1"]` behind it, or it blocks its own dev resources and the page never hydrates.
 
 Still to confirm during the build: the exact AI Gateway ids for the Claude 5.5 models; whether `anthropic-beta` headers pass through the gateway; how the `/api` prefix reaches the service and where `maxDuration` goes in Services mode; the Clerk claim that carries the role; lockfile support for uv on Vercel.
 

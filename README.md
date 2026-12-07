@@ -1,0 +1,75 @@
+# Support Ops Copilot: a reference-architecture agent on Vercel
+
+An agent that follows an enterprise reference architecture (edge security, auth and roles,
+input and output guardrails, FastAPI + LangGraph orchestration, human approval for sensitive
+actions, RAG and tools with access control, cost controls, observability). It deploys as one
+Vercel project with two [Vercel Services](https://vercel.com/docs/services):
+
+- `web`: Next.js (App Router, TypeScript, Tailwind) in `apps/web`
+- `api`: FastAPI + LangGraph on Python 3.12 in `apps/api`
+
+All data is invented seed data. The plan, decisions and progress are in [docs/PLAN.md](docs/PLAN.md).
+
+## How a request reaches the API
+
+`vercel.json` has two top-level rewrites, and they are the only public surface:
+
+| Request | Goes to | Path the service sees |
+|---|---|---|
+| `/api/*` | `api` (FastAPI) | the original path, for example `/api/health` |
+| everything else | `web` (Next.js) | the original path |
+
+Vercel does not strip the `/api` prefix, so every FastAPI router is mounted under `/api`.
+The browser always calls `/api/...` on the same origin: no CORS and no API base URL.
+
+## Run it locally
+
+Prerequisites: [uv](https://docs.astral.sh/uv/) (it fetches Python 3.12) and Node 24 with npm.
+
+```bash
+# one-time setup
+(cd apps/api && uv sync)
+(cd apps/web && npm ci)
+
+export NEXT_TELEMETRY_DISABLED=1 VERCEL_TELEMETRY_DISABLED=1
+```
+
+### Option A: both services behind one URL (`vercel dev --local`)
+
+```bash
+npx vercel@latest dev --local --listen 3000
+# open http://127.0.0.1:3000  (the page shows the /api/health response)
+```
+
+`--local` needs no Vercel login and does not link the project. It starts Next.js and uvicorn
+itself and applies the rewrites from `vercel.json`. Checked on 7 December 2026 with Vercel CLI
+68.6.0: it detected both services, served the page, and routed `/api/health` to FastAPI.
+
+### Option B: fallback without the Vercel CLI
+
+```bash
+# terminal 1
+cd apps/api && uv run uvicorn main:app --port 8000
+# terminal 2
+cd apps/web && API_DEV_ORIGIN=http://127.0.0.1:8000 npm run dev
+# open http://localhost:3000
+```
+
+`API_DEV_ORIGIN` turns on a dev-only Next.js rewrite of `/api/*` to uvicorn. It is never active
+in production, where the Vercel rewrite handles `/api` before Next.js sees the request.
+
+## Tests and checks
+
+```bash
+# API
+cd apps/api
+uv run ruff check . && uv run ruff format --check .
+uv run mypy
+uv run pytest
+
+# Web
+cd apps/web
+npm run lint && npm run typecheck && npm test && npm run build
+```
+
+CI (`.github/workflows/ci.yml`) runs the same commands for both apps.
