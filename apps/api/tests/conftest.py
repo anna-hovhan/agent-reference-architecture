@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from agent_api.config import get_settings
 from tests.support.app import make_app
 from tests.support.auth import FakeIdentityProvider
+from tests.support.postgres import database_url  # noqa: F401 - shared fixture
 
 
 @pytest.fixture(autouse=True)

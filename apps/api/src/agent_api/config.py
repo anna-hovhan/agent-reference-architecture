@@ -130,6 +130,23 @@ class Settings(BaseSettings):
     database_url: SecretStr | None = Field(
         default=None, validation_alias=AliasChoices("DATABASE_URL", "POSTGRES_URL")
     )
+    # Neon also sets a direct (non-pooled) URL. Migrations and the checkpointer's setup use it,
+    # because DDL and advisory locks do not belong behind a transaction-mode pooler.
+    database_url_unpooled: SecretStr | None = Field(
+        default=None, validation_alias=AliasChoices("DATABASE_URL_UNPOOLED", "POSTGRES_URL_NON_POOLING")
+    )
+    db_pool_max_size: int = 4
+
+    # --- knowledge base and tools -------------------------------------------------------------
+    # "hash": deterministic local embeddings (tests, offline). "gateway": AI Gateway embeddings.
+    embedding_backend: Literal["hash", "gateway"] = "hash"
+    embedding_model: str = "openai/text-embedding-3-small"
+    # Must match the vector(...) size in migrations/0001_documents_and_chunks.sql.
+    embedding_dimensions: int = 512
+    retrieval_top_k: int = 4
+    # Refunds above this amount need an approver (docs/PLAN.md section 5).
+    refund_approval_threshold: str = "50"
+    idempotency_ttl_seconds: int = 7 * 86_400
 
     # --- derived ----------------------------------------------------------------------------
     @property

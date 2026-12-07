@@ -151,12 +151,12 @@ Exit: tests cover routing, cost math, each budget limit, refusal and truncation 
 Exit: a red-team test set (direct injection, injection inside a document, PII exfiltration requests, role escalation claims) passes, and clean inputs are not blocked.
 
 ### Phase 4. RAG and tools
-- [ ] Seed corpus: about 25 short policy documents with an audience level each; seed customers and orders
-- [ ] Chunking, an embeddings interface (AI Gateway embeddings in production, a deterministic local one in tests), in-memory and pgvector stores, hybrid retrieval with full-text search
-- [ ] Role filter inside the retrieval query; a test proves a viewer cannot retrieve an internal-only chunk by any phrasing
-- [ ] Tool registry: schema, handler, risk class, minimum role, approval rule from section 5; strict tool schemas
-- [ ] Tool backends for the five tools over the seed data; write tools take an idempotency key and record to the audit log
-- [ ] `authorize_action(user, tool, args)` returns allow, deny or needs_approval with a reason
+- [x] Seed corpus: about 25 short policy documents with an audience level each; seed customers and orders
+- [x] Chunking, an embeddings interface (AI Gateway embeddings in production, a deterministic local one in tests), in-memory and pgvector stores, hybrid retrieval with full-text search
+- [x] Role filter inside the retrieval query; a test proves a viewer cannot retrieve an internal-only chunk by any phrasing
+- [x] Tool registry: schema, handler, risk class, minimum role, approval rule from section 5; strict tool schemas
+- [x] Tool backends for the five tools over the seed data; write tools take an idempotency key and record to the audit log
+- [x] `authorize_action(user, tool, args)` returns allow, deny or needs_approval with a reason
 
 Exit: tests cover retrieval quality on a small labelled set, the access filter, every row of the policy table, and idempotent replays.
 
@@ -281,4 +281,14 @@ Phase 3:
 19. **Grounding runs in two steps.** A lexical overlap check against the cited chunks first; only sentences under the threshold go to the model judge (Sonnet, structured output, one batched call). A judge failure removes the unverified sentences. The judge sees claims and evidence with PII masked.
 20. **Client-library loggers are pinned at WARNING** (`anthropic`, `httpx`, `httpx2`, `httpcore`, `psycopg`, `langgraph`). The Anthropic SDK logs full request bodies at DEBUG; the PII log test caught it.
 21. **Masking levels by role.** Viewer: every PII value removed. Agent, approver, admin: partial hints (first letter of an email, last four digits of a phone or card). IBAN, SSN and NINO are always withheld.
+
+Phase 4:
+
+22. **Migrations and their runner arrived in phase 4**, not 5: the pgvector store and the audit log need their tables. `0001` creates `chunks` (pgvector, generated `tsvector`, HNSW and GIN indexes), `0002` the append-only `audit_log` (a trigger refuses UPDATE and DELETE). The runner (`python -m agent_api.storage.migrate`) records a checksum per file and refuses edited files, then runs the LangGraph checkpointer's setup. It connects with `DATABASE_URL_UNPOOLED` when set (Neon's direct connection), else `DATABASE_URL`, because DDL does not belong behind the transaction-mode pooler. The request-time pool uses the pooled URL with prepared statements off.
+23. **No separate `documents` table.** Each chunk carries its document id, title and audience; the seed corpus is code (`domain/corpus.py`, 25 documents) and `Retriever.ingest` loads it. A documents table can come with an upload feature.
+24. **Hybrid retrieval is reciprocal-rank fusion** of cosine similarity (pgvector) and Postgres full-text rank. The role filter (`audience_rank <= caller rank`) is in the WHERE clause of both sub-queries and the final select; the in-memory store filters before scoring. `Retriever.search` has no default role. Embeddings are 512-dimensional: deterministic feature hashing locally, AI Gateway `openai/text-embedding-3-small` with `dimensions: 512` in production (`EMBEDDING_BACKEND=gateway`).
+25. **Money in tool inputs is a decimal string** (`"25.00"`), parsed with `Decimal`, so strict schemas need no numeric constraints and amounts are exact. "Above the threshold" means strictly greater: 50.00 needs no approval, 50.01 does. An amount the gate cannot read goes to an approver; the backend then refuses it.
+26. **Customer tools return masked contact details to every staff role** (first letter of the email, last four digits of phone and card). `get_customer` accepts an email placeholder such as `[EMAIL_1]`; only fields a tool declares resolvable are resolved through the run's PII vault, so ticket bodies and reasons keep redacted text.
+27. **Two idempotency layers.** The executor claims `idem:<run id>:<tool call id>` with SET NX before a write and stores the result; the backend also remembers the key, as a payment provider would. A backend refusal releases the key so a corrected call can run.
+28. **Real-Postgres tests use an embedded server.** `pgserver` (dev dependency, Postgres 16.2 with pgvector 0.6.2) runs the migration, pgvector and audit tests locally; `TEST_DATABASE_URL` points them elsewhere. They are marked `integration` and skip when no Postgres is available.
 
