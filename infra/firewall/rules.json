@@ -1,0 +1,35 @@
+{
+  "$comment": "Edge rules for the Vercel Firewall, as data. `vercel_json_routes` are mirrored into vercel.json (deploy-time, checked by a test); `cli_rules` and `managed_rulesets` are applied with apply.py through the Vercel CLI once the project is linked.",
+  "vercel_json_routes": [
+    {
+      "name": "deny-junk-paths",
+      "src": "/(wp-admin|wp-login\\.php|wp-content|wp-includes|xmlrpc\\.php|phpmyadmin|cgi-bin|\\.env|\\.git|\\.svn|\\.aws|\\.ssh|\\.DS_Store|server-status)(/.*)?",
+      "action": "deny"
+    },
+    {
+      "name": "deny-php-and-backup-files",
+      "src": "/.*\\.(php|asp|aspx|jsp|cgi|bak|sql|old|swp)",
+      "action": "deny"
+    }
+  ],
+  "cli_rules": [
+    {
+      "name": "api-rate-limit",
+      "description": "Per-IP ceiling on /api before requests reach the function; per-user quotas are enforced in FastAPI",
+      "conditions": [{ "type": "path", "op": "pre", "value": "/api/" }],
+      "action": "rate_limit",
+      "rate_limit": { "window_seconds": 60, "requests": 300, "keys": ["ip"], "action": "rate_limit" }
+    },
+    {
+      "name": "api-runs-rate-limit",
+      "description": "Tighter ceiling on the endpoint that starts model runs",
+      "conditions": [{ "type": "path", "op": "pre", "value": "/api/runs" }],
+      "action": "rate_limit",
+      "rate_limit": { "window_seconds": 60, "requests": 30, "keys": ["ip"], "action": "rate_limit" }
+    }
+  ],
+  "managed_rulesets": [
+    { "id": "bot-protection", "action": "challenge" },
+    { "id": "ai-bots", "action": "deny" }
+  ]
+}

@@ -122,11 +122,11 @@ Each phase ends with its tests passing, lint and type checks clean, and one comm
 Exit: the web page shows the health response through the same-origin `/api` path locally.
 
 ### Phase 1. Perimeter: auth, roles, rate limits
-- [ ] JWT verification: JWKS fetch with caching, algorithm allow-list, `iss`, `aud`, `exp`, `nbf`; dev mode with local keys that cannot run in production
-- [ ] Role and permission map; FastAPI dependencies `require_role` / `require_permission`
-- [ ] Key-value store interface with in-memory and Upstash implementations; per-user and per-role rate limits; 429 with `Retry-After`
-- [ ] Request size limit, security headers, request id on every response and log line
-- [ ] `infra/firewall/`: rules as data (rate limit on `/api/`, deny for junk paths, bot challenge) and an apply script for the Vercel CLI; deny rules that `vercel.json` supports go there
+- [x] JWT verification: JWKS fetch with caching, algorithm allow-list, `iss`, `aud`, `exp`, `nbf`; dev mode with local keys that cannot run in production
+- [x] Role and permission map; FastAPI dependencies `require_role` / `require_permission`
+- [x] Key-value store interface with in-memory and Upstash implementations; per-user and per-role rate limits; 429 with `Retry-After`
+- [x] Request size limit, security headers, request id on every response and log line
+- [x] `infra/firewall/`: rules as data (rate limit on `/api/`, deny for junk paths, bot challenge) and an apply script for the Vercel CLI; deny rules that `vercel.json` supports go there
 
 Exit: tests cover missing, expired, wrong-issuer, wrong-audience, `alg: none` and tampered tokens, each role against each route, and the rate limit.
 
@@ -202,21 +202,21 @@ Exit: `vercel build` succeeds once the project is linked; the runbook has been f
 
 - Check current behaviour before relying on memory: Vercel with `npx vercel@latest docs search "<query>"` and `docs inspect <page>` (no login needed), Claude API details through the `claude-api` skill, LangGraph in its docs.
 - Claude API: model ids `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5` as written. No `temperature` / `top_p`, no `budget_tokens`, no forced `tool_choice`, no prefill. Structured output through `output_config.format` or the parse helper. Always read `stop_reason` before `content`. Count tokens with the API, not a local tokenizer. Pass response content blocks back unchanged in tool loops.
-- No deploy, no `vercel login`, no push, no remote repo, no accounts, no Marketplace resources. Those need Anna.
+- No deploy, no `vercel login`, no push, no remote repo, no accounts, no Marketplace resources. Those need the project owner.
 - No secrets in the repo. No real personal data anywhere; seed data is invented.
-- Work only inside this repo folder. Disk space on this Mac is tight (about 14 GB free): keep installs lean and clear caches the work created.
+- Work only inside this repo folder. Keep installs lean and clear caches the work created.
 - Set `NEXT_TELEMETRY_DISABLED=1` and `VERCEL_TELEMETRY_DISABLED=1` for commands.
 - Do not weaken a security check to make a test pass. If a requirement here turns out wrong, change it and record why under "Deviations".
 
-## 9. What needs Anna
+## 9. What needs the project owner
 
 | Item | Why |
 |---|---|
-| Vercel account login on this Mac (`npx vercel login`) and a team/plan choice | linking, preview deploys, firewall rules |
+| Vercel account login on the owner's machine (`npx vercel login`) and a team/plan choice | linking, preview deploys, firewall rules |
 | Neon, Upstash and Clerk through the Vercel Marketplace | each creates an account-level resource |
 | AI Gateway enabled, or an Anthropic API key | real model calls and live evals cost money |
 | LangSmith key; Datadog only if wanted | tracing targets |
-| A private GitHub repo and which account owns it | CI and Git-based deploys |
+| The GitHub repo (it will be public) | CI and Git-based deploys |
 | Go-ahead for the first live eval run | it spends on model calls |
 
 ## 10. Facts checked on 7 December 2026
@@ -236,8 +236,29 @@ Confirmed during the build (7 December 2026, Vercel CLI 68.6.0, `vercel docs ins
 - Top-level `routes` (where `vercel.json` WAF `mitigate` rules live) can be used alongside `rewrites`. [vercel.json routes](https://vercel.com/docs/project-configuration/vercel-json#routes)
 - `vercel dev --local` ran both services with no login and applied the rewrites. Next.js 16 needs `allowedDevOrigins: ["127.0.0.1"]` behind it, or it blocks its own dev resources and the page never hydrates.
 
-Still to confirm during the build: the exact AI Gateway ids for the Claude 5.5 models; whether `anthropic-beta` headers pass through the gateway; how the `/api` prefix reaches the service and where `maxDuration` goes in Services mode; the Clerk claim that carries the role; lockfile support for uv on Vercel.
+Confirmed by the project owner (7 December 2026):
+
+- AI Gateway model ids, from the gateway's live model list: `anthropic/claude-opus-5.5`, `anthropic/claude-sonnet-5.5`, `anthropic/claude-haiku-5.5` (dots). The first-party Anthropic API uses `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5` (hyphens), so the routing table holds one id per transport.
+- The Vercel team is on the Hobby plan: a function runs for at most 300 seconds. The run deadline is a setting with a default well below that.
+- The database will be in Frankfurt (`fra1`); the API service should run in the same region.
+- Expected env var names: Neon sets `DATABASE_URL` (and `PG*`); Clerk sets `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY`; AI Gateway uses `AI_GATEWAY_API_KEY` locally and the deployment's OIDC token on Vercel. Upstash names are not confirmed yet. Every name stays configurable in settings.
+
+Still to confirm during the build (settled items moved to the lists above):
+
+- Whether `anthropic-beta` headers pass through AI Gateway.
+- Which Clerk claim carries the role. Clerk session tokens carry no role by default; a custom session-token claim (for example from the user's public metadata) has to add it. The claim name is a setting (`OIDC_ROLE_CLAIM`, dotted paths allowed), so this is a Clerk dashboard step for the owner, not a code change.
+- Where the region goes in Services mode. `vercel.json` sets the documented project-level `"regions": ["fra1"]`; the service-scoped `functions` block is documented as "function configuration scoped to the service", but no page shows `regions` inside a service. Check the deployed function's region after the first preview deploy, or set the default region in the project's Functions settings.
+- The `functions` glob for the FastAPI service's `maxDuration` (phase 8). On Fluid compute the Hobby default and maximum are both 300 s, so nothing is lost until then.
 
 ## Deviations
 
-None yet.
+Phase 1:
+
+1. **Dev auth is refused on preview as well as production.** Section 3.10 says dev mode refuses to start when `VERCEL_ENV=production`. A preview deployment is public too, so `AUTH_MODE=dev` is refused whenever `VERCEL_ENV` (or `APP_ENV`) is `preview` or `production`, and `APP_ENV` cannot mask a deployed `VERCEL_ENV`.
+2. **A token is bound to the app by `aud` or by `azp`.** The plan names `aud`. Clerk session tokens have no `aud` unless a JWT template adds one; they carry the calling origin in `azp`. Settings require `OIDC_AUDIENCE` or `OIDC_AUTHORIZED_PARTIES` (or both), and each one that is set is enforced. A configuration with neither is refused.
+3. **The issuer can come from the Clerk publishable key.** When `OIDC_ISSUER` is unset, the issuer is decoded from `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` (the Clerk integration sets it). An explicit `OIDC_ISSUER` always wins.
+4. **HMAC algorithms are never accepted**, even if configured: settings refuse `none` and `HS*`, and the verifier refuses them again. A JWK that declares an `alg` must match the token header.
+5. **Failed sign-ins are limited per client address**, in addition to the per-user, per-role quotas. After `RATE_LIMIT_AUTH_FAILURES` failures in a window, that address gets 429 even with a valid token until the window ends. Proxy headers count only behind Vercel (`TRUST_PROXY_HEADERS`).
+6. **Junk-path deny rules live in `vercel.json` `routes`** (mirrored from `infra/firewall/rules.json`, checked by a test); rate limits and managed bot rulesets go through `apply.py`. `vercel dev --local` accepts the config but does not enforce `mitigate` (the WAF runs at the edge), so the deny rules are verified only as data and patterns.
+7. **No top-level `headers` in `vercel.json`.** Whether `headers` combines with `routes` in Services mode is unconfirmed, so the API sets its own security headers (nosniff, frame deny, no-referrer, HSTS, CSP `default-src 'none'`, `no-store`) in ASGI middleware, where a test covers them.
+8. **The phase 5 routes exist now with their final permissions and answer 501.** This lets the route-by-role matrix be tested in phase 1; a test also fails if any `/api` route other than health and docs is reachable without a token.

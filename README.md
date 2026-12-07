@@ -34,10 +34,13 @@ Prerequisites: [uv](https://docs.astral.sh/uv/) (it fetches Python 3.12) and Nod
 export NEXT_TELEMETRY_DISABLED=1 VERCEL_TELEMETRY_DISABLED=1
 ```
 
+Copy `.env.example` to `.env.local` first; it sets `AUTH_MODE=dev`, which signs local tokens
+(`POST /api/dev/token` with a user id and a role) and refuses to start on any deployment.
+
 ### Option A: both services behind one URL (`vercel dev --local`)
 
 ```bash
-npx vercel@latest dev --local --listen 3000
+AUTH_MODE=dev npx vercel@latest dev --local --listen 3000
 # open http://127.0.0.1:3000  (the page shows the /api/health response)
 ```
 
@@ -49,7 +52,7 @@ itself and applies the rewrites from `vercel.json`. Checked on 7 December 2026 w
 
 ```bash
 # terminal 1
-cd apps/api && uv run uvicorn main:app --port 8000
+cd apps/api && AUTH_MODE=dev uv run uvicorn main:app --port 8000
 # terminal 2
 cd apps/web && API_DEV_ORIGIN=http://127.0.0.1:8000 npm run dev
 # open http://localhost:3000
@@ -73,3 +76,15 @@ npm run lint && npm run typecheck && npm test && npm run build
 ```
 
 CI (`.github/workflows/ci.yml`) runs the same commands for both apps.
+
+## Edge rules
+
+`infra/firewall/rules.json` holds the Vercel Firewall rules as data. Deny rules for junk paths are
+mirrored into `vercel.json` `routes` (a test keeps the two in step) and ship with each deploy. Rate
+limits and the managed bot rulesets need the CLI and a linked project:
+
+```bash
+python3 infra/firewall/apply.py                    # dry run: prints the commands
+python3 infra/firewall/apply.py --apply            # stages them as drafts
+python3 infra/firewall/apply.py --apply --publish  # then publishes, after a confirmation prompt
+```

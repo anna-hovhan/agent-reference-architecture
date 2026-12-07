@@ -1,5 +1,8 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "regions": [
+    "fra1"
+  ],
   "services": {
     "web": {
       "root": "apps/web/",
@@ -11,8 +14,32 @@
       "entrypoint": "main:app"
     }
   },
+  "routes": [
+    {
+      "src": "/(wp-admin|wp-login\\.php|wp-content|wp-includes|xmlrpc\\.php|phpmyadmin|cgi-bin|\\.env|\\.git|\\.svn|\\.aws|\\.ssh|\\.DS_Store|server-status)(/.*)?",
+      "mitigate": {
+        "action": "deny"
+      }
+    },
+    {
+      "src": "/.*\\.(php|asp|aspx|jsp|cgi|bak|sql|old|swp)",
+      "mitigate": {
+        "action": "deny"
+      }
+    }
+  ],
   "rewrites": [
-    { "source": "/api/(.*)", "destination": { "service": "api" } },
-    { "source": "/(.*)", "destination": { "service": "web" } }
+    {
+      "source": "/api/(.*)",
+      "destination": {
+        "service": "api"
+      }
+    },
+    {
+      "source": "/(.*)",
+      "destination": {
+        "service": "web"
+      }
+    }
   ]
 }
