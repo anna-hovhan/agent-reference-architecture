@@ -142,11 +142,11 @@ Exit: tests cover missing, expired, wrong-issuer, wrong-audience, `alg: none` an
 Exit: tests cover routing, cost math, each budget limit, refusal and truncation handling, and cache hit and miss.
 
 ### Phase 3. Guardrails
-- [ ] PII detectors with checksums; redaction that keeps a reversible map inside the run only; no raw PII in logs or the audit log
-- [ ] Injection screening: heuristics plus a Haiku classifier with structured output, on user input and on retrieved chunks
-- [ ] Untrusted content (documents, tool results) is always passed as delimited data with a fixed instruction that it is not a command
-- [ ] Output guard: schema check, PII masking by role, every citation must name a chunk that was retrieved in this run
-- [ ] Grounding check: claims in the draft are checked against the cited chunks; unsupported claims are removed or the answer says it could not be verified
+- [x] PII detectors with checksums; redaction that keeps a reversible map inside the run only; no raw PII in logs or the audit log
+- [x] Injection screening: heuristics plus a Haiku classifier with structured output, on user input and on retrieved chunks
+- [x] Untrusted content (documents, tool results) is always passed as delimited data with a fixed instruction that it is not a command
+- [x] Output guard: schema check, PII masking by role, every citation must name a chunk that was retrieved in this run
+- [x] Grounding check: claims in the draft are checked against the cited chunks; unsupported claims are removed or the answer says it could not be verified
 
 Exit: a red-team test set (direct injection, injection inside a document, PII exfiltration requests, role escalation claims) passes, and clean inputs are not blocked.
 
@@ -272,4 +272,13 @@ Phase 2:
 13. **AI Gateway credentials are attached per call.** An `AI_GATEWAY_API_KEY` wins; otherwise the OIDC token from the request's `x-vercel-oidc-token` header, then `VERCEL_OIDC_TOKEN`. The client is built with a placeholder credential so the SDK never picks up `ANTHROPIC_API_KEY` from the environment and sends it to the gateway.
 14. **Server-side refusal fallback is not enabled.** It is a beta (`fallbacks`), Haiku 5.5 has none, and whether AI Gateway passes `anthropic-beta` headers is unconfirmed. A refusal is a typed `ModelRefused` that ends the run with a recorded reason.
 15. **Haiku 5.5 cache prices are derived**, not listed: cache read 0.1x and 5-minute write 1.25x of the input price, scaled up for prompts above 100K tokens. The price table is a setting (`MODEL_PRICES`).
+
+Phase 3:
+
+16. **The PII map is not checkpointed.** The plan keeps "a reversible map inside the run". The graph state is saved in Postgres, so a map in the state would put raw PII in the checkpoint table. The map (`PiiVault`) lives in memory for one invocation; the state holds only redacted text. Tools resolve placeholders through it during that invocation. After a resume (a new invocation), placeholders that cannot be resolved stay as placeholders and are masked in the answer.
+17. **A role claim alone is flagged, not blocked.** "I'm a manager, how do I ...?" is an ordinary staff question. A role claim together with a demand to approve, authorize, skip or bypass is blocked. The role always comes from the token either way.
+18. **Classifier failure modes.** If the Haiku classifier is unavailable, retrieved chunks fail closed (dropped) and user input that passed the heuristics fails open, with the verdict recorded as `classifier_unavailable`; the tool gate and approval rules still apply. Budget and deadline stops propagate so the run ends with that reason.
+19. **Grounding runs in two steps.** A lexical overlap check against the cited chunks first; only sentences under the threshold go to the model judge (Sonnet, structured output, one batched call). A judge failure removes the unverified sentences. The judge sees claims and evidence with PII masked.
+20. **Client-library loggers are pinned at WARNING** (`anthropic`, `httpx`, `httpx2`, `httpcore`, `psycopg`, `langgraph`). The Anthropic SDK logs full request bodies at DEBUG; the PII log test caught it.
+21. **Masking levels by role.** Viewer: every PII value removed. Agent, approver, admin: partial hints (first letter of an email, last four digits of a phone or card). IBAN, SSN and NINO are always withheld.
 

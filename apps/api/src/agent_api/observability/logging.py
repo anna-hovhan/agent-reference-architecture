@@ -44,10 +44,16 @@ class JsonFormatter(logging.Formatter):
 
 _configured = False
 
+# Client libraries log full request bodies at DEBUG (the Anthropic SDK logs every request's JSON,
+# which holds prompts and tool results). They stay at WARNING whatever LOG_LEVEL says.
+QUIET_LOGGERS = ("anthropic", "httpx", "httpx2", "httpcore", "psycopg", "langgraph", "urllib3")
+
 
 def configure_logging(level: str = "INFO") -> None:
     """Install one JSON handler on the `agent_api` logger tree. Safe to call more than once."""
     global _configured
+    for name in QUIET_LOGGERS:
+        logging.getLogger(name).setLevel(logging.WARNING)
     logger = logging.getLogger("agent_api")
     logger.setLevel(level.upper())
     if _configured:
