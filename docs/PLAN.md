@@ -171,11 +171,11 @@ Exit: tests cover retrieval quality on a small labelled set, the access filter, 
 Exit: end-to-end tests with the fake model cover the direct path, the planned path, a refund under the threshold, a refund over it (approve and reject), an attempt to self-approve, a budget stop, a deadline stop, and resume after a simulated function restart.
 
 ### Phase 6. Frontend
-- [ ] Sign-in with Clerk; dev-mode role picker for local use
-- [ ] Chat view: streamed answer, plan steps, tool activity, citations, cost and tokens for the run
-- [ ] Approvals inbox for approvers: the proposed action, its evidence, approve or reject with a comment
-- [ ] Audit view for admins
-- [ ] Clear states for waiting on approval, rejected, budget reached, blocked by a guardrail
+- [x] Sign-in with Clerk; dev-mode role picker for local use
+- [x] Chat view: streamed answer, plan steps, tool activity, citations, cost and tokens for the run
+- [x] Approvals inbox for approvers: the proposed action, its evidence, approve or reject with a comment
+- [x] Audit view for admins
+- [x] Clear states for waiting on approval, rejected, budget reached, blocked by a guardrail
 
 Exit: type check and build pass; a browser test runs ask, approval and resume against the local stack.
 
@@ -317,4 +317,12 @@ Phase 5:
 40. **Approval records shown to approvers have their arguments redacted, and decision comments are redacted before they are stored.**
 41. **Fix found in phase 5:** with a real route reading the body, FastAPI turned an oversized streamed body into a 400. The body-size middleware now answers 413 whatever the app returns.
 42. **A client that disconnects stops its run.** Closing the stream cancels the graph; the service marks the checkpoint finished with `stop_reason: client_disconnected` and audits it, so an abandoned run is not left as `running`. Running on after the response ends would need a background mechanism on Vercel (`waitUntil`), which is not in this plan.
+
+Phase 6:
+
+43. **The web app picks its sign-in at build time.** With `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` set it uses Clerk; without it, or with `NEXT_PUBLIC_AUTH_MODE=dev`, it shows the dev role picker. The picker only asks the API's `/api/dev/token`, which exists only when the API runs with `AUTH_MODE=dev` and is refused on deployments, so the picker cannot grant a role anywhere else. The web never decides access: every page is a client component that calls the API with the caller's token, and the API checks it.
+44. **No Clerk proxy (`proxy.ts`).** Nothing on the Next.js server reads the session, so the Clerk middleware would only add a dependency on Clerk keys at build and run time. Clerk's client gives the session token, and the API verifies it. Real Clerk sign-in was not exercised locally: the Clerk keys are sensitive on Vercel and cannot be pulled. Type check and build pass with and without a (placeholder) publishable key. The test users (`admin+clerk_test@example.com`, `agent+clerk_test@example.com`, code 424242) need nothing in code once the owner saves the `role` claim.
+45. **A run page, `/runs/{id}`, holds the Resume button**, so a requester can come back to a run after an approver decided. The chat view streams progress (stage, plan steps, tool activity) as it happens; the answer itself arrives once, after the output guard (deviation 39).
+46. **`MODEL_TRANSPORT=fake` answers with a built-in demo model** (`gateway/demo.py`) when no test supplies one: deterministic rules that search, look up, propose actions and cite the passage they quote. Local runs, the browser test and the offline evals need no key and cost nothing. The fake transport is still refused on deployments.
+47. **The browser test uses the installed Google Chrome** (`channel: "chrome"`), so no browser is downloaded. It starts uvicorn and `next dev` itself and runs two flows: ask, approve and resume (plus the audit trail), and ask, reject and resume. A CI job runs it on GitHub's Ubuntu image, which ships Chrome; that job has not run yet because nothing is pushed.
 

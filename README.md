@@ -61,6 +61,29 @@ cd apps/web && API_DEV_ORIGIN=http://127.0.0.1:8000 npm run dev
 `API_DEV_ORIGIN` turns on a dev-only Next.js rewrite of `/api/*` to uvicorn. It is never active
 in production, where the Vercel rewrite handles `/api` before Next.js sees the request.
 
+## Try it: ask, approve, resume
+
+With the API in dev mode and `MODEL_TRANSPORT=fake`, a built-in demo model answers, so no key is
+needed and nothing is billed:
+
+```bash
+# terminal 1
+cd apps/api && AUTH_MODE=dev MODEL_TRANSPORT=fake uv run uvicorn main:app --port 8000
+# terminal 2
+cd apps/web && API_DEV_ORIGIN=http://127.0.0.1:8000 NEXT_PUBLIC_AUTH_MODE=dev npm run dev
+# open http://localhost:3000
+```
+
+1. In the header, enter user id `agent_1`, role `agent`, and press **Use**.
+2. Ask `Refund 120.00 on order ORD-100232, it arrived late.` The run plans, searches, looks up
+   the order and proposes the refund; the banner says it is waiting for approval. Note the run id.
+3. Sign in as `lead_1` / `approver`, open **Approvals**, add a comment and press **Approve**.
+4. Sign in as `agent_1` / `agent` again, open the run (`/runs/<run id>`) and press **Resume**.
+   The refund runs once and the banner says Completed.
+5. Sign in as `admin_1` / `admin` and open **Audit** to see the trail for that run.
+
+`npm run e2e` in `apps/web` does the same in Google Chrome, starting both servers itself.
+
 ## Database
 
 Without `DATABASE_URL` everything stays in memory. With Postgres (Neon in production), apply the

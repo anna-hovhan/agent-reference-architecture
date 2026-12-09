@@ -353,6 +353,10 @@ def build_gateway(
     http_client: httpx2.AsyncClient | None = None,
     credential: CredentialProvider | None = None,
 ) -> ModelGateway:
+    if settings.model_transport == "fake" and http_client is None:
+        from agent_api.gateway.demo import demo_model
+
+        http_client = demo_model().http_client()  # local runs answer with the demo model
     return ModelGateway(
         client=build_client(settings, http_client=http_client),
         transport=settings.model_transport,
