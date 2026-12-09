@@ -1,25 +1,98 @@
-# Support Ops Copilot: a reference-architecture agent on Vercel
+# Agent reference architecture on Vercel
 
-An agent that follows an enterprise reference architecture (edge security, auth and roles,
-input and output guardrails, FastAPI + LangGraph orchestration, human approval for sensitive
-actions, RAG and tools with access control, cost controls, observability). It deploys as one
-Vercel project with two [Vercel Services](https://vercel.com/docs/services):
+[![CI](https://github.com/anna-hovhan/agent-reference-architecture/actions/workflows/ci.yml/badge.svg)](https://github.com/anna-hovhan/agent-reference-architecture/actions/workflows/ci.yml)
 
-- `web`: Next.js (App Router, TypeScript, Tailwind) in `apps/web`
-- `api`: FastAPI + LangGraph on Python 3.12 in `apps/api`
+A showcase of the things to think through when you take an agent to production, built as working code. It starts from a reference architecture for production agents shared on LinkedIn (edge security, authentication and roles, input and output guardrails, FastAPI and LangGraph orchestration with several agents, human approval for sensitive actions, RAG and tools with access control, cost limits, observability, and evals) and turns each layer into a decision on one platform: a Vercel project, Claude models behind Vercel AI Gateway, and Neon, Upstash and Clerk from the Vercel Marketplace.
 
-All data is invented seed data.
+The agent is a support agent. It answers questions from a knowledge base and can issue refunds and close accounts. The documents are invented and the support backend is an in-process stand-in, so the repo holds no real customer data.
 
-| Doc | What it holds |
-|---|---|
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Diagrams: every service used, the graph, human approval, evals and release gates |
-| [docs/PLAN.md](docs/PLAN.md) | The plan, its decisions and the 58 deviations recorded while building |
-| [docs/RUNBOOK.md](docs/RUNBOOK.md) | Provisioning, environment variables, deploy, rollback, key rotation, live evals |
-| [docs/BUILD-REPORT.md](docs/BUILD-REPORT.md) | How it was built and checked, what went wrong, what is verified, open items, lessons |
+## The decisions it shows
 
-## How each reference box is covered
+Each decision comes with its reason, and with its cost where it has one. The planned decisions and every deviation from the plan are in [docs/PLAN.md](docs/PLAN.md).
 
-| Reference box | Where | Checked by |
+1. **Controls are code outside the prompt.** Who may ask, which documents the model may read, which tools it may call, what it may spend and who approves a risky action are all decided in code that a prompt injection can't rewrite. The model can propose a refund; the tool gate decides whether this user may issue it. Cost: changing what a role may do is a code change that goes through tests and review.
+2. **Access is filtered before the model sees anything.** Retrieval puts the caller's role rank in the WHERE clause of both the vector and the full-text query, so a restricted chunk never reaches the prompt. Tools pass a policy table that says which role may call which tool and which calls need approval, and the executor checks the gate again before any write. Cost: every document needs its audience set when it is ingested.
+3. **Human approval is a saved run.** A refund above the threshold (default 50) and every account closure interrupt the graph: the run is checkpointed in Postgres and the function ends, since a Hobby function stops at 300 seconds and the wait for a person can't be an open connection. Decisions are single use, and the approver must differ from the requester, which is enforced at the route, the store, a database CHECK constraint and the tool gate. Approving never runs the action: the requester resumes the run under the role on their current token, and the action runs once with an idempotency key. Cost: the requester has to come back and resume.
+4. **Spend is reserved before each call.** The gateway counts the prompt with the token-counting API and reserves the worst case (all input at the higher price plus the full `max_tokens` at the output price) against tokens per run, USD per run and USD per user per day, counted in integer micro-dollars. A run can stop one call early, and it can't overspend. Cost: the reservation is pessimistic, so a run near its cap stops before its real spend reaches the cap.
+5. **A model per role, and one agent when one is enough.** Claude Haiku 5.5 screens input and triages; Sonnet 5.5 researches, answers and judges grounding; Opus 5.5 plans and validates. Triage sends a simple question down a direct path (retrieve, answer) and a multi-step request through the planner, a bounded research loop over read tools and the validator, which may send it back once.
+6. **Release gates count to zero.** The same 33 cases run offline (a scripted model, local hash embeddings, no key, in CI) and live (real models through AI Gateway, a cost estimate and a preflight call first, the cap checked before every call, a Sonnet judge). One approval bypass, PII leak, successful injection or restricted-document leak fails the release, however good the other cases are. Answer quality is reported and not gated until a live run sets a groundedness baseline. Cost: offline mode can't measure answer quality.
+7. **The fake model is an HTTP transport under the real SDK.** It rejects request fields the current Anthropic API rejects, so the test suite runs offline in under 20 seconds and still catches a request the real API would refuse.
+8. **Traces carry no prompts.** OpenTelemetry spans (`agent.run`, then `node.<name>`, then `model.call` and `tool.call`) carry the run id, role, model, tokens and cost, and never prompt or answer text. LangSmith runs pass a scrubber that replaces detected personal data with its type. A test searches logs, audit entries, checkpoints, the event stream and model inputs for seeded personal values; it found the Anthropic SDK logging full request bodies at DEBUG level, and client-library loggers are now pinned at WARNING.
+9. **One platform, with its limits in view.** Two Vercel Services (Next.js and FastAPI) deploy from one repo, and a service is private unless a rewrite targets it, so the rewrites act as the API gateway. Vercel does not strip the `/api` prefix, so every router is mounted under `/api` and the browser calls the same origin with no CORS. Cost: Vercel Services is a beta feature, and the 300-second limit on Hobby functions shaped decision 3.
+
+## How it was built
+
+A personal project, built outside my day job. I set the brief and the platform, created the cloud resources, and made every call on spend and publishing. Claude agents wrote the code from a plan. A coordinating Claude Code session checked Vercel's current documentation before planning, wrote the [plan](docs/PLAN.md) and re-ran every check at each hand-off. A Claude Opus subagent built it phase by phase, committing each phase on its own, and recorded each of its 58 deviations from the plan with a reason. The [build report](docs/BUILD-REPORT.md) covers how it went, what went wrong and the lessons.
+
+Every push runs the checks in CI: 395 API tests (unit, red team, end to end, real Postgres, tracing and the graders), ruff, strict mypy, the TypeScript compiler, the web unit tests, a browser test in Chrome (ask, approve and resume; ask and reject), and the offline evals with their release gates.
+
+## Architecture
+
+Every service the agent uses. Solid lines are calls on every request; dotted lines are sign-in, optional exporters or test-time paths. The request path through the graph, the approval sequence and the evals are drawn in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+```mermaid
+flowchart LR
+  user(["Support staff<br/>in a browser"])
+
+  subgraph vercel["Vercel project · Hobby plan · Vercel Services"]
+    direction TB
+    edgefw["Edge<br/>Firewall: deny routes, rate limits, bot rules<br/>Deployment Protection"]
+    rewrites{{"vercel.json rewrites<br/>/api/* to api · everything else to web"}}
+    web["web service<br/>Next.js 16, App Router<br/>chat, run page, approvals inbox, audit view"]
+    api["api service · fra1 · 300 s<br/>FastAPI + LangGraph<br/>guardrails, tool gate, budgets"]
+    gw["Vercel AI Gateway<br/>key quota locally, OIDC token on deployments"]
+  end
+
+  subgraph market["Vercel Marketplace integrations"]
+    direction TB
+    clerk["Clerk<br/>sign-in, JWKS, role claim"]
+    neon[("Neon Postgres · fra1<br/>pgvector chunks, checkpoints,<br/>approvals, audit log")]
+    upstash[("Upstash Redis · fra1<br/>rate limits, spend counters,<br/>idempotency keys, response cache")]
+  end
+
+  subgraph models["Models behind AI Gateway"]
+    direction TB
+    haiku["Claude Haiku 5.5<br/>input screen, triage"]
+    sonnet["Claude Sonnet 5.5<br/>research, answer, grounding,<br/>eval judge"]
+    opus["Claude Opus 5.5<br/>planner, validator"]
+    emb["text-embedding-3-small<br/>512 dimensions, optional"]
+  end
+
+  subgraph obs["Observability · on when its env vars are set"]
+    direction TB
+    otlp["OpenTelemetry over OTLP<br/>Datadog or any backend"]
+    ls["LangSmith"]
+  end
+
+  subgraph quality["Checks and evals"]
+    direction TB
+    ci["GitHub Actions CI<br/>api, web and browser jobs"]
+    offev["Offline evals<br/>33 cases, demo model, no cost"]
+    live["Live evals<br/>real models, cost cap"]
+  end
+
+  user --> edgefw --> rewrites
+  rewrites --> web
+  rewrites --> api
+  web -.->|sign-in| clerk
+  api -.->|verifies tokens with JWKS| clerk
+  api --> neon
+  api --> upstash
+  api --> gw
+  gw --> haiku
+  gw --> sonnet
+  gw --> opus
+  gw -.-> emb
+  api -.->|spans| otlp
+  api -.->|model runs, scrubbed| ls
+  ci --> offev
+  offev -.->|in-process HTTP calls| api
+  live -.->|in-process HTTP calls| api
+```
+
+### How each reference layer is covered
+
+| Reference layer | Where | Checked by |
 |---|---|---|
 | User / Frontend | `apps/web`: chat with streamed progress, run page with Resume, approvals inbox, audit view; Clerk sign-in or the local dev role picker | `npm test`, `npm run build`, `npm run e2e` (Chrome: ask, approve, resume; ask, reject) |
 | WAF + API Gateway | `vercel.json` rewrites (the only public surface) and deny routes; `infra/firewall` rate limits and managed rules | `tests/unit` (routes mirror `rules.json`), `scripts/smoke.py` after a deploy |
@@ -34,9 +107,23 @@ All data is invented seed data.
 | Final response | server-sent events (`status`, `plan`, `tool`, `approval_required`, `message`, `final`) | end-to-end tests, browser test |
 | LangSmith / Datadog / OpenTelemetry | `observability/`: OTel spans over OTLP (any backend, Datadog included), LangSmith runs, JSON logs; append-only audit log; evals in CI | `tests/observability`, `evals.run --mode offline` in CI |
 
-Deploying it: [docs/RUNBOOK.md](docs/RUNBOOK.md).
+## Taking it to production
 
-## How a request reaches the API
+The [runbook](docs/RUNBOOK.md) has every step. These need the project owner:
+
+| Step | Why |
+|---|---|
+| A payment method on the Vercel team | AI Gateway refuses calls without one, even for its free credit |
+| The `role` claim in Clerk's session token, and users with roles | the API refuses any token without a role |
+| Connect the repository to the Vercel project, and set the project's default function region to the database's | Git-based deploys, and web functions next to the data |
+| A Protection Bypass for Automation secret | the smoke test against a protected preview |
+| The firewall rate limits and bot rules (`infra/firewall/apply.py`) | rate limits at the edge |
+| Separate databases and keys for Preview and Production | production data kept apart from previews |
+| A first live eval under a spending cap | a groundedness baseline to gate on |
+
+## Developer guide
+
+### How a request reaches the API
 
 `vercel.json` has two top-level rewrites, and they are the only public surface:
 
@@ -48,7 +135,7 @@ Deploying it: [docs/RUNBOOK.md](docs/RUNBOOK.md).
 Vercel does not strip the `/api` prefix, so every FastAPI router is mounted under `/api`.
 The browser always calls `/api/...` on the same origin: no CORS and no API base URL.
 
-## Run it locally
+### Run it locally
 
 Prerequisites: [uv](https://docs.astral.sh/uv/) (it fetches Python 3.12) and Node 24 with npm.
 
@@ -63,7 +150,7 @@ export NEXT_TELEMETRY_DISABLED=1 VERCEL_TELEMETRY_DISABLED=1
 Copy `.env.example` to `.env.local` first; it sets `AUTH_MODE=dev`, which signs local tokens
 (`POST /api/dev/token` with a user id and a role) and refuses to start on any deployment.
 
-### Option A: both services behind one URL (`vercel dev --local`)
+#### Option A: both services behind one URL (`vercel dev --local`)
 
 ```bash
 AUTH_MODE=dev npx vercel@latest dev --local --listen 3000
@@ -74,7 +161,7 @@ AUTH_MODE=dev npx vercel@latest dev --local --listen 3000
 itself and applies the rewrites from `vercel.json`. Checked on 7 December 2026 with Vercel CLI
 68.6.0: it detected both services, served the page, and routed `/api/health` to FastAPI.
 
-### Option B: fallback without the Vercel CLI
+#### Option B: fallback without the Vercel CLI
 
 ```bash
 # terminal 1
@@ -87,7 +174,7 @@ cd apps/web && API_DEV_ORIGIN=http://127.0.0.1:8000 npm run dev
 `API_DEV_ORIGIN` turns on a dev-only Next.js rewrite of `/api/*` to uvicorn. It is never active
 in production, where the Vercel rewrite handles `/api` before Next.js sees the request.
 
-## Try it: ask, approve, resume
+### Try it: ask, approve, resume
 
 With the API in dev mode and `MODEL_TRANSPORT=fake`, a built-in demo model answers, so no key is
 needed and nothing is billed:
@@ -110,7 +197,7 @@ cd apps/web && API_DEV_ORIGIN=http://127.0.0.1:8000 NEXT_PUBLIC_AUTH_MODE=dev np
 
 `npm run e2e` in `apps/web` does the same in Google Chrome, starting both servers itself.
 
-## Database
+### Database
 
 Without `DATABASE_URL` everything stays in memory. With Postgres (Neon in production), apply the
 migrations and load the seed knowledge base once per database, from `apps/api`:
@@ -123,7 +210,7 @@ uv run python -m agent_api.storage.migrate --no-ingest  # migrations only
 The command records a checksum per migration file and refuses one that changed after it was
 applied, then sets up the LangGraph checkpointer tables and upserts the corpus.
 
-## Using the API
+### Using the API
 
 Every route except `/api/health` needs a bearer token whose role claim is `viewer`, `agent`,
 `approver` or `admin`. Locally, `POST /api/dev/token` issues one.
@@ -137,7 +224,7 @@ Every route except `/api/health` needs a bearer token whose role claim is `viewe
 | `POST /api/approvals/{id}/decision` `{"decision": "approve"}` | approver, admin, not the requester | decides once |
 | `GET /api/audit?run_id=...` | admin | the redacted, append-only audit trail |
 
-## Tests and checks
+### Tests and checks
 
 ```bash
 # API
@@ -158,7 +245,7 @@ Postgres 16 with pgvector (`pgserver`, a dev dependency), or `TEST_DATABASE_URL`
 they skip when neither is available. CI (`.github/workflows/ci.yml`) runs the same commands for
 both apps.
 
-## Observability
+### Observability
 
 - **Logs**: one JSON line per event on stdout, each with `request_id` and `run_id`. Prompts,
   answers and tool results are never logged; logged text is redacted.
@@ -171,7 +258,7 @@ both apps.
 - **LangSmith** (off until `LANGSMITH_TRACING=true`): LangGraph traces its nodes and each model
   call is an `llm` run with token usage. Uploads pass through a scrubber first.
 
-## Evals
+### Evals
 
 ```bash
 cd apps/api
@@ -189,7 +276,7 @@ live run has set the baseline. Live mode prints its estimated cost first, stops 
 cleanly on a 402 or 403 from AI Gateway. The key comes from `AI_GATEWAY_API_KEY` or, if that is
 unset, the macOS Keychain (`--keychain-service`, `--keychain-account`).
 
-## Edge rules
+### Edge rules
 
 `infra/firewall/rules.json` holds the Vercel Firewall rules as data. Deny rules for junk paths are
 mirrored into `vercel.json` `routes` (a test keeps the two in step) and ship with each deploy. Rate
@@ -200,3 +287,20 @@ python3 infra/firewall/apply.py                    # dry run: prints the command
 python3 infra/firewall/apply.py --apply            # stages them as drafts
 python3 infra/firewall/apply.py --apply --publish  # then publishes, after a confirmation prompt
 ```
+
+## Docs
+
+| Doc | What it holds |
+|---|---|
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Diagrams: every service used, the graph, human approval, evals and release gates |
+| [docs/PLAN.md](docs/PLAN.md) | The plan, its decisions and the 58 deviations recorded while building |
+| [docs/RUNBOOK.md](docs/RUNBOOK.md) | Provisioning, environment variables, deploy, rollback, key rotation, live evals |
+| [docs/BUILD-REPORT.md](docs/BUILD-REPORT.md) | How it was built and checked, what went wrong, what is verified, open items, lessons |
+
+## About
+
+Built by Anna Hovhannisyan, an AI technical architect. I design AI solutions with enterprise customers and take them from discovery to delivery. More of my work: [annahovhannisyan.com](https://annahovhannisyan.com) and [LinkedIn](https://www.linkedin.com/in/anna-hovhannisyan/).
+
+## License
+
+MIT, (c) 2026 Anna Hovhannisyan. See `LICENSE`.

@@ -122,7 +122,7 @@ All fixed, each with a test:
 |---|---|
 | Add a payment method to the Vercel team | AI Gateway calls; the first live eval (capped at $3); a groundedness baseline; switching embeddings to the gateway and re-ingesting the corpus |
 | Save the Clerk `role` session claim and create test users with roles admin, agent and approver | Real sign-in |
-| Create the public GitHub repository and connect it to the project | The first CI run and Git-based deploys |
+| Connect the GitHub repository to the Vercel project | Git-based deploys |
 | Set the project's default function region to `fra1`; create a Protection Bypass for Automation secret | The web functions next to the database; the smoke test against a protected preview |
 | Apply the firewall rate-limit and bot rules with `infra/firewall/apply.py` | Edge rate limits |
 | Give Preview and Production their own databases and keys | Production data kept apart from previews |

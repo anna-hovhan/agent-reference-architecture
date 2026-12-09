@@ -189,4 +189,4 @@ Results on 9 December 2026, offline: 30 of 33 cases pass and every gate passes (
 | Web unit tests | `apps/web` | 7 | CI `web` job |
 | Browser test in Chrome (ask → approve → resume; ask → reject) | `apps/web/e2e` | 2 | CI `browser` job |
 
-Lint (ruff, ESLint), format, strict mypy and the TypeScript compiler run in the same jobs. The CI file exists but has not run yet: the repository has no remote.
+Lint (ruff, ESLint), format, strict mypy and the TypeScript compiler run in the same jobs, on every push and pull request.
