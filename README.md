@@ -8,7 +8,14 @@ Vercel project with two [Vercel Services](https://vercel.com/docs/services):
 - `web`: Next.js (App Router, TypeScript, Tailwind) in `apps/web`
 - `api`: FastAPI + LangGraph on Python 3.12 in `apps/api`
 
-All data is invented seed data. The plan, decisions and progress are in [docs/PLAN.md](docs/PLAN.md).
+All data is invented seed data.
+
+| Doc | What it holds |
+|---|---|
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Diagrams: every service used, the graph, human approval, evals and release gates |
+| [docs/PLAN.md](docs/PLAN.md) | The plan, its decisions and the 58 deviations recorded while building |
+| [docs/RUNBOOK.md](docs/RUNBOOK.md) | Provisioning, environment variables, deploy, rollback, key rotation, live evals |
+| [docs/BUILD-REPORT.md](docs/BUILD-REPORT.md) | How it was built and checked, what went wrong, what is verified, open items, lessons |
 
 ## How each reference box is covered
 

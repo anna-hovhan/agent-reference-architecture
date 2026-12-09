@@ -210,14 +210,16 @@ Exit: `vercel build` succeeds once the project is linked; the runbook has been f
 
 ## 9. What needs the project owner
 
-| Item | Why |
-|---|---|
-| Vercel account login on the owner's machine (`npx vercel login`) and a team/plan choice | linking, preview deploys, firewall rules |
-| Neon, Upstash and Clerk through the Vercel Marketplace | each creates an account-level resource |
-| AI Gateway enabled, or an Anthropic API key | real model calls and live evals cost money |
-| LangSmith key; Datadog only if wanted | tracing targets |
-| The GitHub repo (it will be public) | CI and Git-based deploys |
-| Go-ahead for the first live eval run | it spends on model calls |
+| Item | Why | Status on 9 December 2026 |
+|---|---|---|
+| Vercel account login on the owner's machine (`npx vercel login`) and a team/plan choice | linking, preview deploys, firewall rules | done: Hobby plan; folder linked |
+| Neon, Upstash and Clerk through the Vercel Marketplace | each creates an account-level resource | done: all three in `fra1` where a region applies, connected to Preview and Production |
+| AI Gateway enabled, or an Anthropic API key | real model calls and live evals cost money | key created with a $10 monthly quota; calls answer 403 until the team has a payment method |
+| LangSmith key; Datadog only if wanted | tracing targets | not set |
+| The GitHub repo (it will be public) | CI and Git-based deploys | not created yet |
+| Go-ahead for the first live eval run | it spends on model calls | given for the first run; waits on the payment method |
+
+Current state, checks and open items: [BUILD-REPORT.md](BUILD-REPORT.md).
 
 ## 10. Facts checked on 7 December 2026
 
