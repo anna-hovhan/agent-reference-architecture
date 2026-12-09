@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import { useAuthState } from "./components/auth";
 import { HealthCard } from "./health-card";
+import { RecentRuns } from "./components/recent-runs";
 import { RunPanel } from "./components/run-panel";
 import { useRun } from "./components/use-run";
 
@@ -70,6 +71,7 @@ export default function AskPage() {
       </form>
       {problem ? <p className="mt-3 text-sm text-red-700">{problem}</p> : null}
       <RunPanel view={view} busy={busy} onResume={view.runId ? () => void resume(view.runId!) : undefined} />
+      <RecentRuns getToken={getToken} userId={me.user_id} refreshKey={`${view.runId ?? ""}:${busy ? "busy" : (view.stage ?? "")}`} />
       <p className="mt-10 text-xs text-slate-400">All customers, orders and documents are invented.</p>
     </div>
   );

@@ -6,7 +6,7 @@ context (`graph.context.Invocation`), which is never checkpointed.
 
 from __future__ import annotations
 
-from typing import Any, Literal, TypedDict
+from typing import Any, Literal, NotRequired, TypedDict
 
 Route = Literal["direct", "planned"]
 RunStatus = Literal["running", "awaiting_approval", "completed", "stopped", "blocked"]
@@ -22,6 +22,9 @@ class Action(TypedDict):
     approval_status: str | None
     result_status: str | None
     result: dict[str, Any] | None
+    # Why an executed action did not succeed, in the backend's words (a refund over what is left
+    # on the order, for one). Checkpoints written before this key existed do not have it.
+    result_reason: NotRequired[str | None]
 
 
 class RunState(TypedDict, total=False):

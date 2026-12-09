@@ -10,6 +10,8 @@ export type ActionSummary = {
   approval_id: string | null;
   approval_status: string | null;
   result_status: string | null;
+  /** Why an executed action failed, in the backend's words. */
+  result_reason: string | null;
 };
 
 export type FinalAnswer = {
@@ -59,6 +61,7 @@ function actions(v: unknown): ActionSummary[] {
       approval_id: str(a.approval_id),
       approval_status: str(a.approval_status),
       result_status: str(a.result_status),
+      result_reason: str(a.result_reason),
     }));
 }
 
@@ -104,6 +107,16 @@ export function reduceRun(state: RunView, { event, data }: SseEvent): RunView {
   }
 }
 
+/**
+ * An action the policy let through that then failed or was stopped: an error from the backend, a grant
+ * that did not match, or the gate refusing it on resume. A policy "deny" and a rejected or expired
+ * approval ("not_executed") have their own sentences; "in_progress" may still happen.
+ */
+export function actionNotDone(a: ActionSummary): boolean {
+  if (a.result_status === "error" || a.result_status === "needs_approval") return true;
+  return a.result_status === "denied" && a.decision !== "deny";
+}
+
 export type Banner = { tone: "info" | "warn" | "error" | "ok"; text: string };
 
 /** The one-line state shown above the answer. */
@@ -130,12 +143,23 @@ export function banner(view: RunView): Banner | null {
     };
     return { tone: "error", text: reasons[final.stop_reason ?? ""] ?? `Stopped (${final.stop_reason ?? "unknown reason"}).` };
   }
+  // Every action that did not happen as asked gets a sentence, in this order; a failure makes the banner red.
+  const notes: string[] = [];
+  const reason = (a: ActionSummary) => (a.result_reason ? `: ${a.result_reason.replace(/\.$/, "")}` : "");
+  const failed = final.actions.filter(actionNotDone);
+  if (failed.length) {
+    const what = failed.map((a) => `${a.tool} ${a.result_status === "error" ? "failed" : "did not run"}${reason(a)}`);
+    notes.push(`Completed, but ${what.join("; ")}.`);
+  }
+  const pending = final.actions.filter((a) => a.result_status === "in_progress");
+  if (pending.length) notes.push(`${pending.map((a) => a.tool).join(", ")} is still being processed; open the run again shortly.`);
   const rejected = final.actions.filter((a) => a.approval_status === "rejected");
-  if (rejected.length) return { tone: "warn", text: `Rejected by an approver: ${rejected.map((a) => a.tool).join(", ")} was not run.` };
+  if (rejected.length) notes.push(`Rejected by an approver: ${rejected.map((a) => a.tool).join(", ")} was not run.`);
   const expired = final.actions.filter((a) => a.approval_status === "expired");
-  if (expired.length) return { tone: "warn", text: `Approval expired: ${expired.map((a) => a.tool).join(", ")} was not run.` };
+  if (expired.length) notes.push(`Approval expired: ${expired.map((a) => a.tool).join(", ")} was not run.`);
   const denied = final.actions.filter((a) => a.decision === "deny");
-  if (denied.length) return { tone: "warn", text: `Not allowed for your role: ${denied.map((a) => a.tool).join(", ")}.` };
+  if (denied.length) notes.push(`Not allowed for your role: ${denied.map((a) => a.tool).join(", ")}.`);
+  if (notes.length) return { tone: failed.length ? "error" : "warn", text: notes.join(" ") };
   if (!final.verified) return { tone: "warn", text: "Completed, but the answer could not be verified against the knowledge base." };
   return { tone: "ok", text: "Completed." };
 }

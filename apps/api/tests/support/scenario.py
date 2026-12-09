@@ -94,7 +94,9 @@ def make_stack(
     **overrides: Any,
 ) -> tuple[FastAPI, AppServices, FakeModel]:
     shared = {
-        k: overrides.pop(k) for k in ("kv", "checkpointer", "audit", "approvals", "backend") if k in overrides
+        k: overrides.pop(k)
+        for k in ("kv", "checkpointer", "audit", "approvals", "runs", "backend")
+        if k in overrides
     }
     settings = oidc_settings(model_transport="fake", model_max_retries=0, **overrides)
     responder = scenario.respond if isinstance(scenario, Scenario) else scenario

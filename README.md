@@ -186,7 +186,7 @@ agent-reference-architecture/
 │   ├── api/                     FastAPI + LangGraph, Python 3.12, uv
 │   │   ├── main.py              exports `app`
 │   │   ├── pyproject.toml, uv.lock
-│   │   ├── migrations/          documents and chunks, audit log, approvals
+│   │   ├── migrations/          documents and chunks, audit log, approvals, run index
 │   │   ├── src/agent_api/
 │   │   │   ├── app.py           app factory, every router under /api
 │   │   │   ├── config.py        settings from env
@@ -277,10 +277,12 @@ cd apps/web && API_DEV_ORIGIN=http://127.0.0.1:8000 NEXT_PUBLIC_AUTH_MODE=dev np
 
 1. In the header, enter user id `agent_1`, role `agent`, and press **Use**.
 2. Ask `Refund 120.00 on order ORD-100232, it arrived late.` The run plans, searches, looks up
-   the order and proposes the refund; the banner says it is waiting for approval. Note the run id.
+   the order and proposes the refund; the banner says it is waiting for approval.
 3. Sign in as `lead_1` / `approver`, open **Approvals**, add a comment and press **Approve**.
-4. Sign in as `agent_1` / `agent` again, open the run (`/runs/<run id>`) and press **Resume**.
-   The refund runs once and the banner says Completed.
+4. Sign in as `agent_1` / `agent` again. On the **Ask** page, **Your runs** lists the run as
+   waiting for approval: open it and press **Resume**. The refund runs once and the banner says
+   Completed. If the backend refuses the refund (a second refund on the same order can exceed
+   what is left to refund), the banner turns red and gives the backend's reason.
 5. Sign in as `admin_1` / `admin` and open **Audit** to see the trail for that run.
 
 `npm run e2e` in `apps/web` does the same in Google Chrome, starting both servers itself.
@@ -306,6 +308,7 @@ Every route except `/api/health` needs a bearer token whose role claim is `viewe
 | Route | Who | What |
 |---|---|---|
 | `POST /api/runs` `{"question": "..."}` | any role | starts a run; Server-Sent Events: `status`, `plan`, `tool`, `approval_required`, `message`, `final`, `error` |
+| `GET /api/runs?limit=10` | any role | the caller's own runs, newest first: id, question, status, start time |
 | `GET /api/runs/{id}` | the requester (admins: any run) | the run's status, actions, answer and usage |
 | `POST /api/runs/{id}/resume` | the requester | continues a run after its approvals are decided (SSE) |
 | `GET /api/approvals?status=pending` | approver, admin | approval records with the proposed action and its evidence |

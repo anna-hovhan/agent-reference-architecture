@@ -1,10 +1,10 @@
-"""POST /runs (SSE), POST /runs/{id}/resume (SSE), GET /runs/{id}."""
+"""POST /runs (SSE), GET /runs, POST /runs/{id}/resume (SSE), GET /runs/{id}."""
 
 from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -35,6 +35,16 @@ async def create_run(
     principal: Annotated[Principal, Depends(require_permission(Permission.RUNS_CREATE))],
 ) -> StreamingResponse:
     return _stream(RunService(services).start(principal, request.question))
+
+
+@router.get("/runs")
+async def list_runs(
+    services: Services,
+    principal: Annotated[Principal, Depends(require_permission(Permission.RUNS_READ))],
+    limit: Annotated[int, Query(ge=1, le=50)] = 10,
+) -> dict[str, object]:
+    """The caller's own runs, newest first, so a requester can find a run again to resume it."""
+    return {"runs": await RunService(services).recent(principal, limit=limit)}
 
 
 @router.post("/runs/{run_id}/resume")

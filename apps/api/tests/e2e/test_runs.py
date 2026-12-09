@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from decimal import Decimal
@@ -14,6 +15,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from agent_api.approvals.store import InMemoryApprovalStore
 from agent_api.audit.log import InMemoryAuditLog
 from agent_api.domain.backend import SupportBackend
+from agent_api.runs.index import InMemoryRunIndex, RunRef
 from agent_api.storage.kv import InMemoryKeyValueStore
 from tests.support import seed_pii
 from tests.support.app import bearer
@@ -122,6 +124,7 @@ def test_refund_under_threshold_runs_without_approval(idp: FakeIdentityProvider)
             "approval_id": None,
             "approval_status": None,
             "result_status": "ok",
+            "result_reason": None,
         }
     ]
     backend = services.graph_deps.backend
@@ -375,6 +378,92 @@ def test_run_reads_are_owner_only(idp: FakeIdentityProvider) -> None:
         assert client.get("/api/runs/run_missing", headers=auth(idp, AGENT)).status_code == 404
 
 
+def test_run_list_is_the_callers_own_newest_first(idp: FakeIdentityProvider) -> None:
+    app, _, _ = make_stack(idp, refund_scenario("120.00"))
+    with TestClient(app) as client:
+        first, _ = _over_threshold_run(client, idp, AGENT)
+        second, _ = _over_threshold_run(client, idp, AGENT)
+        other, _ = _over_threshold_run(client, idp, AGENT_2)
+
+        mine = client.get("/api/runs", headers=auth(idp, AGENT)).json()["runs"]
+        assert [r["run_id"] for r in mine] == [second, first]
+        assert {r["status"] for r in mine} == {"awaiting_approval"}
+        assert {r["action_failed"] for r in mine} == {False}
+        assert mine[0]["question"] == "Refund 120.00 on order ORD-100232, it arrived late."
+        assert mine[0]["created_at"]
+
+        theirs = client.get("/api/runs", headers=auth(idp, AGENT_2)).json()["runs"]
+        assert [r["run_id"] for r in theirs] == [other]
+        # An admin reads any run by id; the list is still the admin's own.
+        assert client.get("/api/runs", headers=auth(idp, ADMIN)).json()["runs"] == []
+        assert [
+            r["run_id"] for r in client.get("/api/runs?limit=1", headers=auth(idp, AGENT)).json()["runs"]
+        ] == [second]
+        assert client.get("/api/runs?limit=0", headers=auth(idp, AGENT)).status_code == 422
+
+
+def test_a_failed_run_index_write_does_not_stop_the_run(idp: FakeIdentityProvider) -> None:
+    class BrokenIndex(InMemoryRunIndex):
+        async def add(self, ref: RunRef) -> None:
+            raise RuntimeError("relation runs does not exist")
+
+    app, _, _ = make_stack(idp, Scenario(), runs=BrokenIndex())
+    with TestClient(app) as client:
+        result = final(ask(client, idp, AGENT, "How long do refunds take for standard orders?"))
+        assert result["status"] == "completed"
+        assert client.get("/api/runs", headers=auth(idp, AGENT)).json()["runs"] == []
+
+
+def test_run_list_skips_runs_without_a_checkpoint_or_owned_by_someone_else(
+    idp: FakeIdentityProvider,
+) -> None:
+    index = InMemoryRunIndex()
+    app, _, _ = make_stack(idp, Scenario(), runs=index)
+    with TestClient(app) as client:
+        run_id = run_id_of(ask(client, idp, AGENT, "How long do refunds take for standard orders?"))
+        theirs = run_id_of(ask(client, idp, AGENT_2, "How long do refunds take for standard orders?"))
+        # A wrong index row (the checkpoint belongs to AGENT_2) and rows with no checkpoint.
+        asyncio.run(index.add(RunRef(run_id=theirs, user_id=AGENT["sub"])))
+        for n in range(3):
+            asyncio.run(index.add(RunRef(run_id=f"run_never_checkpointed_{n}", user_id=AGENT["sub"])))
+        listed = client.get("/api/runs", headers=auth(idp, AGENT)).json()["runs"]
+        # limit=1 still finds the real run behind the rows that are left out.
+        one = client.get("/api/runs?limit=1", headers=auth(idp, AGENT)).json()["runs"]
+    assert [r["run_id"] for r in listed] == [run_id]
+    assert [r["run_id"] for r in one] == [run_id]
+
+
+def test_an_approved_action_the_backend_refuses_keeps_its_reason(idp: FakeIdentityProvider) -> None:
+    """ORD-100232 totals 129.00, so a 200.00 refund is approved by a lead and then refused by
+    the backend. The run completes, and the action says why it failed."""
+    app, services, _ = make_stack(idp, refund_scenario("200.00"))
+    with TestClient(app) as client:
+        body = ask(client, idp, AGENT, "Refund 200.00 on order ORD-100232, it arrived late.")
+        run_id = run_id_of(body)
+        approval_id = next(d for n, d in events(body) if n == "approval_required")["approval_ids"][0]
+        decided = client.post(
+            f"/api/approvals/{approval_id}/decision", json={"decision": "approve"}, headers=auth(idp, LEAD)
+        )
+        assert decided.status_code == 200
+        resumed = client.post(f"/api/runs/{run_id}/resume", headers=auth(idp, AGENT)).text
+        stored = client.get(f"/api/runs/{run_id}", headers=auth(idp, AGENT)).json()
+        listed = client.get("/api/runs", headers=auth(idp, AGENT)).json()["runs"]
+
+    reason = "At most 129.00 can still be refunded on ORD-100232"
+    action = final(resumed)["actions"][0]
+    assert (action["approval_status"], action["result_status"], action["result_reason"]) == (
+        "approved",
+        "error",
+        reason,
+    )
+    assert {"name": "issue_refund", "status": "error", "reason": reason, "run_id": run_id} in [
+        d for n, d in events(resumed) if n == "tool"
+    ]
+    assert stored["actions"][0]["result_reason"] == reason
+    assert [(r["status"], r["action_failed"]) for r in listed] == [("completed", True)]
+    assert services.graph_deps.backend.refunds == {}
+
+
 def test_seeded_pii_never_reaches_logs_audit_state_or_stream(
     idp: FakeIdentityProvider, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -419,6 +508,7 @@ def test_resume_after_restart_in_memory(idp: FakeIdentityProvider) -> None:
         "checkpointer": InMemorySaver(),
         "audit": InMemoryAuditLog(),
         "approvals": InMemoryApprovalStore(),
+        "runs": InMemoryRunIndex(),
         "backend": SupportBackend(),
     }
     first, _, _ = make_stack(idp, refund_scenario("120.00"), **dict(shared))
@@ -436,6 +526,9 @@ def test_resume_after_restart_in_memory(idp: FakeIdentityProvider) -> None:
             ).status_code
             == 200
         )
+        # The second instance lists the run the first one started.
+        listed = client.get("/api/runs", headers=auth(idp, AGENT)).json()["runs"]
+        assert [(r["run_id"], r["status"]) for r in listed] == [(run_id, "awaiting_approval")]
         result = final(client.post(f"/api/runs/{run_id}/resume", headers=auth(idp, AGENT)).text)
     assert result["actions"][0]["result_status"] == "ok"
     assert len(shared["backend"].refunds) == 1

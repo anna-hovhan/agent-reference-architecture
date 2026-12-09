@@ -39,6 +39,9 @@ def test_resume_after_restart_on_postgres(idp: FakeIdentityProvider, database_ur
             client.get(f"/api/runs/{run_id}", headers=auth(idp, AGENT)).json()["status"]
             == "awaiting_approval"
         )
+        # The run index is in Postgres too: the second instance lists the run the first started.
+        listed = client.get("/api/runs", headers=auth(idp, AGENT)).json()["runs"]
+        assert [(r["run_id"], r["status"]) for r in listed] == [(run_id, "awaiting_approval")]
         decided = client.post(
             f"/api/approvals/{approval_id}/decision", json={"decision": "approve"}, headers=auth(idp, LEAD)
         )
@@ -56,6 +59,7 @@ def test_resume_after_restart_on_postgres(idp: FakeIdentityProvider, database_ur
         events = [
             r[0] for r in conn.execute("SELECT event FROM audit_log WHERE run_id = %s ORDER BY id", (run_id,))
         ]
+        indexed = conn.execute("SELECT user_id FROM runs WHERE run_id = %s", (run_id,)).fetchone()
         checkpoints = conn.execute(
             "SELECT count(*) FROM checkpoints WHERE thread_id = %s", (run_id,)
         ).fetchone()
@@ -66,6 +70,7 @@ def test_resume_after_restart_on_postgres(idp: FakeIdentityProvider, database_ur
     assert events.count("approval_requested") == 1
     assert "tool_executed" in events
     assert events[-1] == "run_finished"
+    assert indexed == ("user_agent_1",)
     assert checkpoints is not None
     assert checkpoints[0] > 0
 
