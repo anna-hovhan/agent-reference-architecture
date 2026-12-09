@@ -12,6 +12,12 @@ The agent is a support agent. It answers questions from a knowledge base and can
 
 ## See it run
 
+The clips follow a support agent through four requests, from a policy question to a refund that
+needs a second person. Each one shows a control of this repo as a user sees it on the page.
+Answers name the passage they come from. The agent writes a plan and lists every tool it called.
+The refund policy decides by amount whether an action runs on its own or stops for an approver,
+and the approver has to be someone other than the person who asked.
+
 Recorded on a laptop with dev sign-in and the built-in demo model (`MODEL_TRANSPORT=fake`), a
 scripted stand-in for the model API, so each plan and answer is scripted. Everything around the
 model is the code that runs on Vercel: the graph, the tools, the policy check and the approval stop.
@@ -28,9 +34,16 @@ model is the code that runs on Vercel: the graph, the tools, the policy check an
 
 *A refund of 20.00 is under the approval threshold, so the policy allows it and the refund runs.*
 
-![Screen recording: the user asks for a refund of 120.00 on order ORD-100232. The run stops with the status Waiting for approval and a banner saying a team lead decides in the approvals inbox. Pressing Resume before a decision shows Still waiting for a decision on the approval.](docs/images/demo-4-refund-needs-approval.gif)
-
-*A refund of 120.00 is over the threshold, so the run stops and waits for an approver. Resume keeps it waiting until one decides.*
+<table>
+<tr>
+<td width="50%"><img src="docs/images/demo-4-refund-needs-approval.gif" alt="Screen recording: the user asks for a refund of 120.00 on order ORD-100232. The run stops with the status Waiting for approval and a banner saying a team lead decides in the approvals inbox. Pressing Resume before a decision shows Still waiting for a decision on the approval."></td>
+<td width="50%"><img src="docs/images/demo-5-approver-inbox.gif" alt="Screen recording: signed in as an approver, one request is pending on the Approvals page: issue_refund, refund above threshold, requested by anna (agent): 120.00 on order ORD-100232 for late delivery. It shows the evidence passages, the run id and the expiry time, Approve and Reject buttons, and the note This is your own request; someone else must decide it."></td>
+</tr>
+<tr>
+<td valign="top"><em>A refund of 120.00 is over the threshold, so the run stops and waits for an approver. Resume keeps it waiting until one decides.</em></td>
+<td valign="top"><em>The same run in the approver's inbox: the refund's arguments, the evidence the agent cited and when the request expires. The requester signed in here as an approver, so the page says someone else must decide it, and the API refuses that approval too. To approve it, sign in with a different user id: see <a href="#try-it-ask-approve-resume">Try it</a>.</em></td>
+</tr>
+</table>
 
 ## The decisions it shows
 
