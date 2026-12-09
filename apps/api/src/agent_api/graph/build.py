@@ -37,6 +37,7 @@ from agent_api.graph import prompts
 from agent_api.graph.context import Invocation
 from agent_api.graph.state import Action, RunState
 from agent_api.guardrails.output import CITATION, UNVERIFIED, DraftAnswer
+from agent_api.guardrails.pii import mask_text
 from agent_api.guardrails.untrusted import wrap
 from agent_api.observability.tracing import set_error, tracer
 from agent_api.tools.executor import ToolContext, args_digest
@@ -477,8 +478,19 @@ async def execute_actions(state: RunState, runtime: Runtime[Invocation]) -> dict
         result = await deps.executor.execute(
             action["tool"], action["args"], ctx=ctx, call_id=action["call_id"], grant=grant
         )
-        actions.append(Action(**{**action, "result_status": result.status, "result": result.content or None}))
-        _emit(runtime, "tool", name=action["tool"], status=result.status)
+        # Masked, since a backend may echo what it was sent; this text reaches the page and the state.
+        why = mask_text(result.reason, level="full") if result.reason else None
+        actions.append(
+            Action(
+                **{
+                    **action,
+                    "result_status": result.status,
+                    "result": result.content or None,
+                    "result_reason": why,
+                }
+            )
+        )
+        _emit(runtime, "tool", name=action["tool"], status=result.status, reason=why)
     return {"actions": actions, "status": "running"}
 
 
@@ -576,7 +588,13 @@ async def finalize(state: RunState, runtime: Runtime[Invocation]) -> dict[str, A
             "sources_found": sources,
         }
     final["actions"] = [
-        {k: a[k] for k in ("tool", "decision", "reason", "approval_id", "approval_status", "result_status")}
+        {
+            **{
+                k: a[k]
+                for k in ("tool", "decision", "reason", "approval_id", "approval_status", "result_status")
+            },
+            "result_reason": a.get("result_reason"),
+        }
         for a in state.get("actions", [])
     ]
     final_status = status if status in STOPPED else "completed"

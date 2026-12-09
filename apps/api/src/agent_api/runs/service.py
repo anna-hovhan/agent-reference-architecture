@@ -25,6 +25,7 @@ from agent_api.gateway.budget import RunMeter, RunUsage
 from agent_api.graph.context import Invocation
 from agent_api.observability.context import request_id_var, run_id_var
 from agent_api.observability.tracing import set_error, tracer
+from agent_api.runs.index import RunRef
 from agent_api.security.principal import Principal
 from agent_api.security.rbac import Role
 from agent_api.services import AppServices
@@ -87,11 +88,32 @@ class RunService:
             raise RunNotFound(run_id)
         return values
 
+    async def recent(self, principal: Principal, *, limit: int) -> list[dict[str, Any]]:
+        """The caller's own runs, newest first: id, question, status and when it started. Admins
+        read any run by id, but this list is the caller's own, like a history."""
+        await self.s.ready()
+        out: list[dict[str, Any]] = []
+        for ref in await self.s.runs.recent(principal.user_id, limit=limit):
+            snapshot = await self.s.graph.aget_state(self._config(ref.run_id))
+            values = dict(snapshot.values) if snapshot and snapshot.values else {}
+            waiting = "approval" in (snapshot.next or ()) if snapshot else False
+            out.append(
+                {
+                    "run_id": ref.run_id,
+                    "created_at": ref.created_at.isoformat(),
+                    "question": values.get("question"),
+                    "status": "awaiting_approval" if waiting else values.get("status", "running"),
+                    "stop_reason": values.get("stop_reason"),
+                }
+            )
+        return out
+
     # --- invocations ----------------------------------------------------------------------------
 
     async def start(self, principal: Principal, question: str) -> AsyncIterator[bytes]:
         await self.s.ready()
         run_id = new_run_id()
+        await self.s.runs.add(RunRef(run_id=run_id, user_id=principal.user_id))
         initial: dict[str, Any] = {
             "run_id": run_id,
             "user_id": principal.user_id,
@@ -257,7 +279,16 @@ def public_view(values: dict[str, Any], *, waiting: bool) -> dict[str, Any]:
     actions = [
         {
             k: a.get(k)
-            for k in ("tool", "args", "decision", "reason", "approval_id", "approval_status", "result_status")
+            for k in (
+                "tool",
+                "args",
+                "decision",
+                "reason",
+                "approval_id",
+                "approval_status",
+                "result_status",
+                "result_reason",
+            )
         }
         for a in values.get("actions", [])
     ]

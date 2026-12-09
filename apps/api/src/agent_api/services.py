@@ -26,6 +26,7 @@ from agent_api.guardrails.output import OutputGuard
 from agent_api.rag.embeddings import Embeddings, GatewayEmbeddings, HashEmbeddings
 from agent_api.rag.retrieval import Retriever
 from agent_api.rag.store import ChunkStore, InMemoryChunkStore, PgVectorChunkStore
+from agent_api.runs.index import InMemoryRunIndex, PostgresRunIndex, RunIndex
 from agent_api.security.jwt import DevTokenIssuer, RemoteJWKS, TokenVerifier
 from agent_api.security.ratelimit import RateLimiter
 from agent_api.storage.db import make_pool
@@ -45,6 +46,7 @@ class AppServices:
     retriever: Retriever
     audit: AuditLog
     approvals: ApprovalStore
+    runs: RunIndex
     graph_deps: GraphDeps
     graph: Any
     checkpointer: Any
@@ -144,6 +146,7 @@ def build_services(
     checkpointer: Any = None,
     audit: AuditLog | None = None,
     approvals: ApprovalStore | None = None,
+    runs: RunIndex | None = None,
     backend: SupportBackend | None = None,
     embeddings: Embeddings | None = None,
 ) -> AppServices:
@@ -162,10 +165,12 @@ def build_services(
         chunk_store = PgVectorChunkStore(pool)
         audit = audit or PostgresAuditLog(pool)
         approvals = approvals or PostgresApprovalStore(pool)
+        runs = runs or PostgresRunIndex(pool)
     else:
         chunk_store = InMemoryChunkStore()
         audit = audit or InMemoryAuditLog()
         approvals = approvals or InMemoryApprovalStore()
+        runs = runs or InMemoryRunIndex()
         checkpointer = checkpointer or InMemorySaver()
 
     retriever = Retriever(embedder, chunk_store)
@@ -209,6 +214,7 @@ def build_services(
         retriever=retriever,
         audit=audit,
         approvals=approvals,
+        runs=runs,
         graph_deps=deps,
         graph=build_graph(checkpointer) if checkpointer is not None else None,
         checkpointer=checkpointer,

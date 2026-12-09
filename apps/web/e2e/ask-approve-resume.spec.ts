@@ -20,6 +20,8 @@ test("an agent asks for a refund over the threshold, a lead approves, the agent 
   const runLink = page.getByTestId("run-link");
   const runId = (await runLink.textContent())?.trim() ?? "";
   expect(runId).toMatch(/^run_/);
+  await expect(page.getByTestId("recent-runs").getByRole("link").first()).toContainText("Waiting for approval");
+  await expect(page.getByTestId("recent-runs").getByRole("link").first()).toContainText(runId);
 
   // Resuming before a decision is refused.
   await page.getByRole("button", { name: "Resume" }).click();
@@ -36,9 +38,11 @@ test("an agent asks for a refund over the threshold, a lead approves, the agent 
   await card.getByRole("button", { name: "Approve" }).click();
   await expect(page.getByTestId("approval-card").filter({ hasText: runId })).toHaveCount(0);
 
-  // Back as the requester: resume the run, and the refund runs once.
+  // Back as the requester: find the run in "Your runs" on the Ask page, resume it, and the refund runs once.
   await signIn(page, "agent_1", "agent");
-  await page.goto(`/runs/${runId}`);
+  await page.getByRole("link", { name: "Ask" }).click();
+  await page.getByTestId("recent-runs").getByRole("link").filter({ hasText: runId }).click();
+  await expect(page).toHaveURL(new RegExp(`/runs/${runId}$`));
   await expect(page.getByTestId("run-banner")).toContainText("Waiting for approval");
   await page.getByRole("button", { name: "Resume" }).click();
   await expect(page.getByTestId("run-banner")).toHaveText("Completed.");

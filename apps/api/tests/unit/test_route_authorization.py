@@ -13,6 +13,7 @@ from tests.support.auth import FakeIdentityProvider
 ROUTES = [
     ("GET", "/api/me"),
     ("POST", "/api/runs"),
+    ("GET", "/api/runs"),
     ("GET", "/api/runs/run_1"),
     ("POST", "/api/runs/run_1/resume"),
     ("GET", "/api/approvals"),
@@ -24,18 +25,21 @@ ALLOWED: dict[str, set[tuple[str, str]]] = {
     "viewer": {
         ("GET", "/api/me"),
         ("POST", "/api/runs"),
+        ("GET", "/api/runs"),
         ("GET", "/api/runs/run_1"),
         ("POST", "/api/runs/run_1/resume"),
     },
     "agent": {
         ("GET", "/api/me"),
         ("POST", "/api/runs"),
+        ("GET", "/api/runs"),
         ("GET", "/api/runs/run_1"),
         ("POST", "/api/runs/run_1/resume"),
     },
     "approver": {
         ("GET", "/api/me"),
         ("POST", "/api/runs"),
+        ("GET", "/api/runs"),
         ("GET", "/api/runs/run_1"),
         ("POST", "/api/runs/run_1/resume"),
         ("GET", "/api/approvals"),

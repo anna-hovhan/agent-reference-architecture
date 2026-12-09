@@ -10,6 +10,8 @@ export type ActionSummary = {
   approval_id: string | null;
   approval_status: string | null;
   result_status: string | null;
+  /** Why an executed action failed, in the backend's words. */
+  result_reason: string | null;
 };
 
 export type FinalAnswer = {
@@ -59,6 +61,7 @@ function actions(v: unknown): ActionSummary[] {
       approval_id: str(a.approval_id),
       approval_status: str(a.approval_status),
       result_status: str(a.result_status),
+      result_reason: str(a.result_reason),
     }));
 }
 
@@ -129,6 +132,12 @@ export function banner(view: RunView): Banner | null {
       client_disconnected: "Stopped: the connection closed before the run finished.",
     };
     return { tone: "error", text: reasons[final.stop_reason ?? ""] ?? `Stopped (${final.stop_reason ?? "unknown reason"}).` };
+  }
+  // An action that ran and failed comes first: the run finished, but what was asked for did not happen.
+  const failed = final.actions.filter((a) => a.result_status === "error");
+  if (failed.length) {
+    const why = failed.map((a) => (a.result_reason ? `${a.tool} failed: ${a.result_reason.replace(/\.$/, "")}` : `${a.tool} failed`));
+    return { tone: "error", text: `Completed, but ${why.join("; ")}.` };
   }
   const rejected = final.actions.filter((a) => a.approval_status === "rejected");
   if (rejected.length) return { tone: "warn", text: `Rejected by an approver: ${rejected.map((a) => a.tool).join(", ")} was not run.` };

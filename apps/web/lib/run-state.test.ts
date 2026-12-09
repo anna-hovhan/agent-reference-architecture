@@ -46,3 +46,22 @@ test("final states map to clear banners", () => {
   assert.equal(rejected.final?.tokens, 1200);
   assert.equal(formatCost(rejected.final?.costMicroUsd ?? 0), "$0.0025");
 });
+
+test("an approved action the backend refused turns the banner red and says why", () => {
+  const view = fold(
+    'event: tool\ndata: {"run_id": "r1", "name": "issue_refund", "status": "error", "reason": "At most 109.00 can still be refunded on ORD-100232"}\n\n' +
+      'event: final\ndata: {"status": "completed", "answer": "x", "verified": true, "actions": [{"tool": "issue_refund", "decision": "needs_approval", "reason": "refund_above_threshold", "approval_id": "a", "approval_status": "approved", "result_status": "error", "result_reason": "At most 109.00 can still be refunded on ORD-100232"}]}\n\n',
+  );
+  assert.equal(view.tools[0]?.reason, "At most 109.00 can still be refunded on ORD-100232");
+  assert.deepEqual(banner(view), {
+    tone: "error",
+    text: "Completed, but issue_refund failed: At most 109.00 can still be refunded on ORD-100232.",
+  });
+});
+
+test("a failed action without a reason still says it failed", () => {
+  const view = fold(
+    'event: final\ndata: {"status": "completed", "answer": "x", "verified": true, "actions": [{"tool": "close_account", "decision": "allow", "reason": "policy_allows", "approval_id": null, "approval_status": null, "result_status": "error"}]}\n\n',
+  );
+  assert.equal(banner(view)?.text, "Completed, but close_account failed.");
+});
