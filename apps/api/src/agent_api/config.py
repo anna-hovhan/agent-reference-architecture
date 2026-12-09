@@ -32,6 +32,11 @@ class Settings(BaseSettings):
     # Vercel sets VERCEL_ENV to "production", "preview" or "development". APP_ENV wins locally,
     # but never to weaken a check that depends on a deployed environment (see is_deployed).
     vercel_env: str | None = None
+    # Hostnames Vercel sets on every deployment (no scheme). Used only to derive the authorized
+    # parties for Clerk tokens when OIDC_AUTHORIZED_PARTIES is not set (see below).
+    vercel_url: str | None = None
+    vercel_branch_url: str | None = None
+    vercel_project_production_url: str | None = None
     app_env: Environment | None = None
     service_name: str = "agent-api"
     log_level: str = "INFO"
@@ -78,7 +83,9 @@ class Settings(BaseSettings):
     trust_proxy_headers: bool | None = None
 
     # --- key-value store --------------------------------------------------------------------
-    kv_backend: Literal["memory", "upstash"] = "memory"
+    # Unset: Upstash when its REST URL and token are present (the Marketplace integration sets
+    # them), otherwise memory. Deployments refuse memory (see _check_deployment_storage).
+    kv_backend: Literal["memory", "upstash"] | None = None
     # Vercel's Upstash integration sets KV_REST_API_URL / KV_REST_API_TOKEN; a direct Upstash
     # database uses UPSTASH_REDIS_REST_URL / UPSTASH_REDIS_REST_TOKEN. Either pair works.
     upstash_rest_url: str | None = Field(
@@ -182,6 +189,27 @@ class Settings(BaseSettings):
         return None
 
     @property
+    def resolved_kv_backend(self) -> Literal["memory", "upstash"]:
+        if self.kv_backend is not None:
+            return self.kv_backend
+        return "upstash" if self.upstash_rest_url and self.upstash_rest_token else "memory"
+
+    @property
+    def resolved_authorized_parties(self) -> list[str]:
+        """OIDC_AUTHORIZED_PARTIES if set. Otherwise, on Vercel, this deployment's own origins:
+        web and API share one origin, so a Clerk token minted by this app's pages carries one of
+        them in `azp`. A token minted for any other origin is still refused. Custom domains are
+        not known here: list every origin in OIDC_AUTHORIZED_PARTIES when one is added."""
+        if self.oidc_authorized_parties:
+            return list(self.oidc_authorized_parties)
+        if self.vercel_env is None:
+            return []
+        hosts = (self.vercel_url, self.vercel_branch_url, self.vercel_project_production_url)
+        return sorted(
+            {f"https://{h.strip().removeprefix('https://').rstrip('/')}" for h in hosts if h and h.strip()}
+        )
+
+    @property
     def resolved_jwks_url(self) -> str | None:
         if self.oidc_jwks_url:
             return self.oidc_jwks_url
@@ -218,7 +246,7 @@ class Settings(BaseSettings):
             return self
         # OIDC mode is the default, so a missing issuer only fails once a token is verified
         # (see security.jwt); here we reject configurations that are wrong rather than absent.
-        if self.resolved_issuer and not (self.oidc_audience or self.oidc_authorized_parties):
+        if self.resolved_issuer and not (self.oidc_audience or self.resolved_authorized_parties):
             raise ValueError("Set OIDC_AUDIENCE or OIDC_AUTHORIZED_PARTIES so tokens are bound to this app")
         jwks = self.resolved_jwks_url
         if jwks and self.is_deployed and not jwks.startswith("https://"):
@@ -239,6 +267,20 @@ class Settings(BaseSettings):
     def _check_kv_configuration(self) -> Settings:
         if self.kv_backend == "upstash" and not (self.upstash_rest_url and self.upstash_rest_token):
             raise ValueError("KV_BACKEND=upstash needs UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN")
+        return self
+
+    @model_validator(mode="after")
+    def _check_deployment_storage(self) -> Settings:
+        """A deployment runs on many short-lived instances. Rate limits, spend counters and the
+        idempotency keys that stop an approved refund from running twice need the shared
+        key-value store; runs waiting for approval, approvals and the audit log need Postgres.
+        In-memory stores there would silently weaken those checks, so they are refused."""
+        if not self.is_deployed:
+            return self
+        if self.resolved_kv_backend != "upstash":
+            raise ValueError("Deployments need Upstash: set KV_REST_API_URL and KV_REST_API_TOKEN")
+        if self.database_url is None:
+            raise ValueError("Deployments need Postgres: set DATABASE_URL")
         return self
 
 

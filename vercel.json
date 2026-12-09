@@ -11,7 +11,16 @@
     "api": {
       "root": "apps/api/",
       "framework": "fastapi",
-      "entrypoint": "main:app"
+      "entrypoint": "main:app",
+      "functions": {
+        "main.py": {
+          "maxDuration": 300,
+          "regions": [
+            "fra1"
+          ],
+          "excludeFiles": "{tests/**,evals/**,**/__pycache__/**,.pytest_cache/**,.mypy_cache/**,.ruff_cache/**}"
+        }
+      }
     }
   },
   "routes": [

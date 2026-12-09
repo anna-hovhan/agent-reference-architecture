@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pytest
 from fastapi.testclient import TestClient
 
 from agent_api.app import create_app
@@ -64,3 +65,31 @@ def test_demo_viewer_is_not_offered_actions(idp: FakeIdentityProvider) -> None:
     result = final(body)
     assert result["status"] == "completed"
     assert result["actions"] == []
+
+
+def test_a_403_from_the_gateway_stops_the_run_and_logs_the_provider_code(
+    idp: FakeIdentityProvider, caplog: pytest.LogCaptureFixture
+) -> None:
+    from agent_api.gateway import fake
+    from agent_api.gateway.budget import DailySpend
+    from agent_api.gateway.fake import FakeModel
+    from agent_api.gateway.gateway import build_gateway
+    from agent_api.storage.kv import InMemoryKeyValueStore
+
+    settings = oidc_settings(model_transport="fake", model_max_retries=0)
+    verifier, _ = idp.verifier()
+    refused = FakeModel(responder=lambda req: fake.error(403, "customer_verification_required", "verify"))
+    kv = InMemoryKeyValueStore()
+    gateway = build_gateway(settings, DailySpend(kv), http_client=refused.http_client())
+    app = create_app(settings, build_services(settings, verifier=verifier, kv=kv, gateway=gateway))
+    with caplog.at_level("INFO", logger="agent_api"), TestClient(app) as client:
+        body = client.post(
+            "/api/runs", json={"question": "How long do refunds take?"}, headers=auth(idp, VIEWER)
+        ).text
+    result = final(body)
+    assert result["status"] == "stopped"
+    assert result["stop_reason"] == "model_auth_error"
+    stopped = [r for r in caplog.records if r.getMessage() == "run_stopped"]
+    assert stopped
+    assert getattr(stopped[0], "provider_code", None) == "customer_verification_required"
+    assert getattr(stopped[0], "status", None) == 403

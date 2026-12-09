@@ -10,6 +10,25 @@ Vercel project with two [Vercel Services](https://vercel.com/docs/services):
 
 All data is invented seed data. The plan, decisions and progress are in [docs/PLAN.md](docs/PLAN.md).
 
+## How each reference box is covered
+
+| Reference box | Where | Checked by |
+|---|---|---|
+| User / Frontend | `apps/web`: chat with streamed progress, run page with Resume, approvals inbox, audit view; Clerk sign-in or the local dev role picker | `npm test`, `npm run build`, `npm run e2e` (Chrome: ask, approve, resume; ask, reject) |
+| WAF + API Gateway | `vercel.json` rewrites (the only public surface) and deny routes; `infra/firewall` rate limits and managed rules | `tests/unit` (routes mirror `rules.json`), `scripts/smoke.py` after a deploy |
+| Authentication & Authorization | `security/`: JWT verification against the issuer's JWKS, roles from the `role` claim, per-role permissions and rate limits | unit and end-to-end tests (route-by-role matrix) |
+| Input guardrails | `guardrails/input.py`, `pii.py`, `injection.py`: size limits, PII redaction, injection screening as the first node | `tests/redteam`, injection and PII eval sets |
+| FastAPI + LangGraph | `app.py`, `graph/`: StateGraph with a Postgres checkpointer, recursion, tool-call and time limits | `tests/e2e`, `tests/integration` (embedded Postgres) |
+| Agent orchestration | triage, planner, research, validator; tool gate and human approval in `tools/` and `graph/build.py` | approval-gate eval set, `tests/e2e/test_runs.py` |
+| Model gateway | `gateway/`: routing per role, budgets checked before each call, usage and cost, AI Gateway or Anthropic direct | `tests/unit` (scripted fake model enforces the API rules) |
+| RAG / Tools | `rag/`: pgvector with the role filter in SQL; `tools/`: registry and policy table | retrieval and tool tests; restricted-document eval cases |
+| Redis / DB | Upstash (rate limits, spend, idempotency, cache); Neon (checkpoints, approvals, audit, vectors); deployments refuse in-memory stores | `tests/integration`, settings tests |
+| Output guardrails | `guardrails/output.py`: schema, citations checked against sources, PII masked by role | unit tests, grounded Q&A and PII eval sets |
+| Final response | server-sent events (`status`, `plan`, `tool`, `approval_required`, `message`, `final`) | end-to-end tests, browser test |
+| LangSmith / Datadog / OpenTelemetry | `observability/`: OTel spans over OTLP (any backend, Datadog included), LangSmith runs, JSON logs; append-only audit log; evals in CI | `tests/observability`, `evals.run --mode offline` in CI |
+
+Deploying it: [docs/RUNBOOK.md](docs/RUNBOOK.md).
+
 ## How a request reaches the API
 
 `vercel.json` has two top-level rewrites, and they are the only public surface:

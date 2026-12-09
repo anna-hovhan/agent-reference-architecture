@@ -88,7 +88,7 @@ class AppServices:
 
 
 def build_kv(settings: Settings) -> KeyValueStore:
-    if settings.kv_backend == "upstash":
+    if settings.resolved_kv_backend == "upstash":
         if not settings.upstash_rest_url or not settings.upstash_rest_token:
             raise RuntimeError("KV_BACKEND=upstash needs a REST URL and token")
         return UpstashKeyValueStore(
@@ -117,7 +117,7 @@ def build_verifier(settings: Settings) -> tuple[TokenVerifier | None, DevTokenIs
         issuer=issuer_url,
         algorithms=settings.oidc_algorithms,
         audience=settings.oidc_audience,
-        authorized_parties=settings.oidc_authorized_parties,
+        authorized_parties=settings.resolved_authorized_parties,
         role_claim=settings.oidc_role_claim,
         leeway_seconds=settings.jwt_leeway_seconds,
     )

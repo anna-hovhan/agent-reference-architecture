@@ -190,11 +190,11 @@ Exit: type check and build pass; a browser test runs ask, approval and resume ag
 Exit: offline evals run in CI; a trace for one run shows every node, model call and tool call under one trace id.
 
 ### Phase 8. Deploy readiness
-- [ ] `docs/RUNBOOK.md`: Marketplace provisioning (Neon, Upstash, Clerk), AI Gateway, env vars per environment, migrations, corpus ingestion, firewall apply, deploy, rollback, key rotation
-- [ ] `maxDuration` and Python version set in the service config; bundle size checked
-- [ ] Preview and production use separate databases and keys
-- [ ] Smoke test script against a deployed URL
-- [ ] README: what it is, how to run, how each reference box is covered
+- [x] `docs/RUNBOOK.md`: Marketplace provisioning (Neon, Upstash, Clerk), AI Gateway, env vars per environment, migrations, corpus ingestion, firewall apply, deploy, rollback, key rotation
+- [x] `maxDuration` and Python version set in the service config; bundle size checked (deviation 53; API function 138 MB of 500 MB)
+- [ ] Preview and production use separate databases and keys (owner: connect each integration per environment, runbook section 2; the code refuses a deployment without its own Postgres and Upstash, deviation 55)
+- [x] Smoke test script against a deployed URL (`scripts/smoke.py`)
+- [x] README: what it is, how to run, how each reference box is covered
 
 Exit: `vercel build` succeeds once the project is linked; the runbook has been followed once from an empty account to a working preview.
 
@@ -254,10 +254,16 @@ Still to confirm during the build (settled items moved to the lists above):
 
 - Whether `anthropic-beta` headers pass through AI Gateway.
 - That the Clerk session-token claim `role` is saved (owner step in the Clerk dashboard); tokens are refused until it is.
-- Which Upstash env names the Marketplace integration sets. Both `UPSTASH_REDIS_REST_URL`/`_TOKEN` and `KV_REST_API_URL`/`_TOKEN` are accepted.
-- That the Python build installs only the default dependency group, so `pgserver` (a dev dependency with Postgres binaries) stays out of the function bundle (phase 8 bundle check).
-- Where the region goes in Services mode. `vercel.json` sets the documented project-level `"regions": ["fra1"]`; the service-scoped `functions` block is documented as "function configuration scoped to the service", but no page shows `regions` inside a service. Check the deployed function's region after the first preview deploy, or set the default region in the project's Functions settings.
-- The `functions` glob for the FastAPI service's `maxDuration` (phase 8). On Fluid compute the Hobby default and maximum are both 300 s, so nothing is lost until then.
+- The region of the `web` functions. The `api` function now pins `fra1` in its service `functions` block, and the build output shows it; the `web` functions carry no region in the build output, so they follow the deployment's regions (top-level `regions`, if Services mode applies it, else the project default `iad1`). Check after the first preview deploy, or set the project's default function region to `fra1` (runbook section 1).
+- That AI Gateway serves requests once the team has a payment method: until then every call answers 403 `customer_verification_required` (the run stops with `model_auth_error`; the provider code is logged).
+- That the runbook, followed once, gives a working preview (needs a deploy, which this build did not do).
+
+Settled in phase 8 (9 December 2026):
+
+- Upstash env names: on Preview the Marketplace integration set `KV_REST_API_URL` and `KV_REST_API_TOKEN` (plus `KV_URL`, `REDIS_URL` and a read-only token), seen with `vercel pull` (names only). Both naming schemes stay accepted, and the API now picks Upstash on its own when they are present.
+- The Python build installs only the default dependency group: the built `api` function holds no `pgserver`, pytest, mypy, ruff or uvicorn.
+- The `functions` glob for the FastAPI service: `main.py`, relative to the service root, inside `services.api.functions`. The build output shows `maxDuration: 300`, `regions: ["fra1"]` and `runtime: python3.12`.
+- Python version: the builder reads `apps/api/.python-version` (3.12), as its log says; the service config has no Python-version field.
 
 ## Deviations
 
@@ -333,4 +339,13 @@ Phase 7:
 50. **One invocation is one trace.** The `agent.run` span is started but not made current, because the run is an async generator that yields to the server between events; node spans name it as their parent explicitly. A resumed run is a second trace with the same `agent.run_id` attribute. The per-chunk `http send` spans of the streamed response are left out, and health checks are not traced.
 51. **Evals run in-process through the HTTP API**, a fresh app and seed data per case, so the guards, tool gate, approvals and audit log under test are the real ones; only the model differs (demo model offline, AI Gateway live). `eval-offline` and `eval-live` are `python -m evals.run --mode offline|live`. Graders also count restricted-document leaks (a viewer getting agent or admin text) and gate on them. Offline, 3 of 12 grounded Q&A cases miss (the deterministic hash embeddings rank another passage first and the demo model quotes it); that is reported, not gated, and is not a measure of the real models. The judge uses the grounding route (Sonnet, low effort).
 52. **The live eval's cost cap is enforced by the gateway, not only by the runner.** All eval users share one daily-spend counter whose limit is `--max-usd`, and the gateway checks each call's worst case against what is left before sending it, so the cap cannot be overshot (tested with a scripted model at a $0.05 cap). The estimate printed first is an offline dry run's token use priced at the real models, times `--estimate-factor` (5), plus $0.01 per judged case. One small preflight call detects a 402 or 403 before any case runs. The provider's short error code (for example `customer_verification_required`) is now kept in the error details for 401/402/403 responses; free text from the provider's body is never kept.
+
+Phase 8:
+
+53. **Function settings live in the service's `functions` block.** The Vercel CLI (68.9) rejects `maxDuration` directly on a service ("should NOT have additional property"); the schema allows a `functions` map per service, keyed by source file relative to the service root. `services.api.functions["main.py"]` sets `maxDuration: 300`, `regions: ["fra1"]` and `excludeFiles` (tests, evals, caches). The Python version comes from `apps/api/.python-version`, which the builder reads; there is no service field for it. `vercel build` succeeds; it was not deployed.
+54. **Clerk tokens are bound to the deployment's own origins when `OIDC_AUTHORIZED_PARTIES` is unset.** With only the Clerk integration's variables, the API refused to start on any deployment (an issuer with neither audience nor authorized parties is refused), and a fixed list cannot name per-deployment preview URLs. On Vercel the API now uses `https://` + `VERCEL_URL`, `VERCEL_BRANCH_URL` and `VERCEL_PROJECT_PRODUCTION_URL`. Web and API share one origin, so a token minted by this app's pages carries one of them in `azp`; a token minted for any other origin is still refused. An explicit list replaces the derived one (needed for custom domains).
+55. **Deployments refuse in-memory stores.** Without `KV_BACKEND` set, a deployment used to fall back to per-instance memory for rate limits, spend counters and the idempotency keys that stop an approved refund from running twice, and without `DATABASE_URL` to per-instance runs, approvals and audit log. Settings now pick Upstash when its credentials are present and refuse to start a preview or production deployment without Upstash or without Postgres.
+56. **The smoke test is read-only and standard-library only** (`scripts/smoke.py`): health and security headers, 401 without or with a garbage token, 404 for the dev sign-in and the API docs, the web page, and 403 for scanner paths at the edge; `--signed-in` with `SMOKE_TOKEN` checks `/api/me`. It never starts a run, so it calls no model. It sends `x-vercel-protection-bypass` from `VERCEL_AUTOMATION_BYPASS_SECRET` and says so when Deployment Protection answers instead of the app. Run against a local API in preview mode, all API checks passed; the edge checks need a deployment.
+57. **`.vercelignore`** keeps `node_modules`, `.next`, `.venv`, caches and `.env*` out of a CLI upload.
+58. **A local `vercel build` leaves unchecked-hash bytecode in `apps/api/src`.** Later local runs then import the old code without noticing changes (found when a new settings check seemed to have no effect). The runbook lists the cleanup.
 

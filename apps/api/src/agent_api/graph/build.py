@@ -141,7 +141,8 @@ def _guarded(name: str, node: Node) -> Node:
                 current.set_attribute("agent.interrupted", True)
                 raise  # interrupts and other control flow belong to LangGraph
             except GatewayError as exc:
-                logger.info("run_stopped", extra={"node": name, "reason": exc.reason})
+                provider = {k: v for k, v in exc.details.items() if k in ("status", "provider_code")}
+                logger.info("run_stopped", extra={"node": name, "reason": exc.reason, **provider})
                 set_error(current, exc.reason)
                 update = {"status": "stopped", "stop_reason": exc.reason}
             except Exception as exc:

@@ -27,6 +27,10 @@ def test_unprefixed_path_is_not_routed() -> None:
 def test_environment_follows_vercel_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("APP_ENV")
     monkeypatch.setenv("VERCEL_ENV", "preview")
+    # A deployment needs its shared stores configured (nothing connects until first use).
+    monkeypatch.setenv("KV_REST_API_URL", "https://kv.example.com")
+    monkeypatch.setenv("KV_REST_API_TOKEN", "test-token")
+    monkeypatch.setenv("DATABASE_URL", "postgresql://user:pw@db.example.com/app")
     get_settings.cache_clear()
     assert TestClient(create_app()).get("/api/health").json()["environment"] == "preview"
 
