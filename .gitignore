@@ -23,3 +23,7 @@ next-env.d.ts
 
 # OS
 .DS_Store
+
+# Local environment files (vercel link writes .env.local); keep the documented example
+.env*
+!.env.example
