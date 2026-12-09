@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/anna-hovhan/agent-reference-architecture/actions/workflows/ci.yml/badge.svg)](https://github.com/anna-hovhan/agent-reference-architecture/actions/workflows/ci.yml)
 
-A showcase of the things to think through when you take an agent to production, built as working code. It starts from a reference architecture for production agents shared on LinkedIn (edge security, authentication and roles, input and output guardrails, FastAPI and LangGraph orchestration with several agents, human approval for sensitive actions, RAG and tools with access control, cost limits, observability, and evals) and turns each layer into a decision on one platform: a Vercel project, Claude models behind Vercel AI Gateway, and Neon, Upstash and Clerk from the Vercel Marketplace.
+A showcase of the things to think through when you take an agent to production, built as working code.
 
 The agent is a support agent. It answers questions from a knowledge base and can issue refunds and close accounts. The documents are invented and the support backend is an in-process stand-in, so the repo holds no real customer data.
 
@@ -299,7 +299,7 @@ python3 infra/firewall/apply.py --apply --publish  # then publishes, after a con
 
 ## About
 
-Built by Anna Hovhannisyan, an AI technical architect. I design AI solutions with enterprise customers and take them from discovery to delivery. More of my work: [annahovhannisyan.com](https://annahovhannisyan.com) and [LinkedIn](https://www.linkedin.com/in/anna-hovhannisyan/).
+Built by Anna Hovhannisyan, an AI technical architect. I design AI solutions with enterprise customers and take them from discovery to delivery. More of my work: [annahovhannisyan.com](https://annahovhannisyan.com).
 
 ## License
 
