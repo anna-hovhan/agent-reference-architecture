@@ -65,3 +65,17 @@ test("a failed action without a reason still says it failed", () => {
   );
   assert.equal(banner(view)?.text, "Completed, but close_account failed.");
 });
+
+test("an approved action the gate refused on resume is reported as not run", () => {
+  const view = fold(
+    'event: final\ndata: {"status": "completed", "answer": "x", "verified": true, "actions": [{"tool": "issue_refund", "decision": "needs_approval", "reason": "refund_above_threshold", "approval_id": "a", "approval_status": "approved", "result_status": "denied", "result_reason": "role_lacks_tool"}]}\n\n',
+  );
+  assert.deepEqual(banner(view), { tone: "error", text: "Completed, but issue_refund did not run: role_lacks_tool." });
+});
+
+test("a replayed action counts as done", () => {
+  const view = fold(
+    'event: final\ndata: {"status": "completed", "answer": "x", "verified": true, "actions": [{"tool": "issue_refund", "decision": "allow", "reason": "policy_allows", "approval_id": null, "approval_status": null, "result_status": "replayed"}]}\n\n',
+  );
+  assert.equal(banner(view)?.text, "Completed.");
+});

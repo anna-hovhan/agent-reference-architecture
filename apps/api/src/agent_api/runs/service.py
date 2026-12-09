@@ -92,11 +92,14 @@ class RunService:
         """The caller's own runs, newest first: id, question, status and when it started. Admins
         read any run by id, but this list is the caller's own, like a history."""
         await self.s.ready()
+        refs = await self.s.runs.recent(principal.user_id, limit=limit)
+        snapshots = await asyncio.gather(*(self.s.graph.aget_state(self._config(r.run_id)) for r in refs))
         out: list[dict[str, Any]] = []
-        for ref in await self.s.runs.recent(principal.user_id, limit=limit):
-            snapshot = await self.s.graph.aget_state(self._config(ref.run_id))
-            values = dict(snapshot.values) if snapshot and snapshot.values else {}
-            waiting = "approval" in (snapshot.next or ()) if snapshot else False
+        for ref, snapshot in zip(refs, snapshots, strict=True):
+            if not snapshot or not snapshot.values:
+                continue  # indexed, but no checkpoint was written: its run page would say not found
+            values = dict(snapshot.values)
+            waiting = "approval" in (snapshot.next or ())
             out.append(
                 {
                     "run_id": ref.run_id,
@@ -113,7 +116,11 @@ class RunService:
     async def start(self, principal: Principal, question: str) -> AsyncIterator[bytes]:
         await self.s.ready()
         run_id = new_run_id()
-        await self.s.runs.add(RunRef(run_id=run_id, user_id=principal.user_id))
+        try:
+            await self.s.runs.add(RunRef(run_id=run_id, user_id=principal.user_id))
+        except Exception:
+            # The index only feeds the run list; a run without an entry still works by its id.
+            logger.exception("run_index_write_failed")
         initial: dict[str, Any] = {
             "run_id": run_id,
             "user_id": principal.user_id,

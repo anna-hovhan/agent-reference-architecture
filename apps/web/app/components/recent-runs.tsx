@@ -26,20 +26,34 @@ const STATUS: Record<string, { label: string; tone: string }> = {
  * requester resumes a run after an approver decided. `refreshKey` changes when a run starts or
  * finishes on this page, so the list follows along.
  */
-export function RecentRuns({ getToken, refreshKey }: { getToken: TokenSource; refreshKey: string }) {
-  const [runs, setRuns] = useState<RunSummary[] | null>(null);
+export function RecentRuns({
+  getToken,
+  userId,
+  refreshKey,
+}: {
+  getToken: TokenSource;
+  userId: string;
+  refreshKey: string;
+}) {
+  // Kept with the user it was fetched for, so a list never shows under someone else's sign-in.
+  const [loaded, setLoaded] = useState<{ userId: string; runs: RunSummary[] | null } | null>(null);
 
   useEffect(() => {
     let current = true;
     apiJson<{ runs: RunSummary[] }>("/api/runs?limit=5", getToken)
-      .then((body) => current && setRuns(body.runs))
-      .catch(() => current && setRuns(null));
+      .then((body) => current && setLoaded({ userId, runs: body.runs }))
+      .catch(() => current && setLoaded({ userId, runs: null }));
     return () => {
       current = false;
     };
-  }, [getToken, refreshKey]);
+  }, [getToken, userId, refreshKey]);
 
-  if (!runs?.length) return null;
+  if (!loaded || loaded.userId !== userId) return null;
+  if (loaded.runs === null) {
+    return <p className="mt-8 text-xs text-slate-500">Your runs could not be loaded.</p>;
+  }
+  const runs = loaded.runs;
+  if (!runs.length) return null;
   return (
     <section className="mt-8" data-testid="recent-runs">
       <h2 className="text-sm font-medium">Your runs</h2>

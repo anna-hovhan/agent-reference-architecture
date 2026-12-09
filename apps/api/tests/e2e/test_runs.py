@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from decimal import Decimal
@@ -14,7 +15,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from agent_api.approvals.store import InMemoryApprovalStore
 from agent_api.audit.log import InMemoryAuditLog
 from agent_api.domain.backend import SupportBackend
-from agent_api.runs.index import InMemoryRunIndex
+from agent_api.runs.index import InMemoryRunIndex, RunRef
 from agent_api.storage.kv import InMemoryKeyValueStore
 from tests.support import seed_pii
 from tests.support.app import bearer
@@ -398,6 +399,28 @@ def test_run_list_is_the_callers_own_newest_first(idp: FakeIdentityProvider) -> 
             r["run_id"] for r in client.get("/api/runs?limit=1", headers=auth(idp, AGENT)).json()["runs"]
         ] == [second]
         assert client.get("/api/runs?limit=0", headers=auth(idp, AGENT)).status_code == 422
+
+
+def test_a_failed_run_index_write_does_not_stop_the_run(idp: FakeIdentityProvider) -> None:
+    class BrokenIndex(InMemoryRunIndex):
+        async def add(self, ref: RunRef) -> None:
+            raise RuntimeError("relation runs does not exist")
+
+    app, _, _ = make_stack(idp, Scenario(), runs=BrokenIndex())
+    with TestClient(app) as client:
+        result = final(ask(client, idp, AGENT, "How long do refunds take for standard orders?"))
+        assert result["status"] == "completed"
+        assert client.get("/api/runs", headers=auth(idp, AGENT)).json()["runs"] == []
+
+
+def test_run_list_skips_runs_without_a_checkpoint(idp: FakeIdentityProvider) -> None:
+    index = InMemoryRunIndex()
+    app, _, _ = make_stack(idp, Scenario(), runs=index)
+    with TestClient(app) as client:
+        run_id = run_id_of(ask(client, idp, AGENT, "How long do refunds take for standard orders?"))
+        asyncio.run(index.add(RunRef(run_id="run_never_checkpointed", user_id=AGENT["sub"])))
+        listed = client.get("/api/runs", headers=auth(idp, AGENT)).json()["runs"]
+    assert [r["run_id"] for r in listed] == [run_id]
 
 
 def test_an_approved_action_the_backend_refuses_keeps_its_reason(idp: FakeIdentityProvider) -> None:

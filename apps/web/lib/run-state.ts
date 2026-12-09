@@ -107,6 +107,8 @@ export function reduceRun(state: RunView, { event, data }: SseEvent): RunView {
   }
 }
 
+const DONE = new Set(["ok", "replayed"]);
+
 export type Banner = { tone: "info" | "warn" | "error" | "ok"; text: string };
 
 /** The one-line state shown above the answer. */
@@ -133,10 +135,17 @@ export function banner(view: RunView): Banner | null {
     };
     return { tone: "error", text: reasons[final.stop_reason ?? ""] ?? `Stopped (${final.stop_reason ?? "unknown reason"}).` };
   }
-  // An action that ran and failed comes first: the run finished, but what was asked for did not happen.
-  const failed = final.actions.filter((a) => a.result_status === "error");
+  // An action that passed the policy but was not carried out comes first: the run finished, but what was
+  // asked for did not happen. "not_executed" (rejected or expired approval) and a policy "deny" have their
+  // own banners below; "ok" and "replayed" mean it happened.
+  const failed = final.actions.filter(
+    (a) => a.result_status !== null && !DONE.has(a.result_status) && a.result_status !== "not_executed" && a.decision !== "deny",
+  );
   if (failed.length) {
-    const why = failed.map((a) => (a.result_reason ? `${a.tool} failed: ${a.result_reason.replace(/\.$/, "")}` : `${a.tool} failed`));
+    const why = failed.map((a) => {
+      const what = a.result_status === "error" ? `${a.tool} failed` : `${a.tool} did not run`;
+      return a.result_reason ? `${what}: ${a.result_reason.replace(/\.$/, "")}` : what;
+    });
     return { tone: "error", text: `Completed, but ${why.join("; ")}.` };
   }
   const rejected = final.actions.filter((a) => a.approval_status === "rejected");
