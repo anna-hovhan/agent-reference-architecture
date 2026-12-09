@@ -10,6 +10,28 @@ The agent is a support agent. It answers questions from a knowledge base and can
 
 *The model proposes an action, and code outside the prompt decides whether it runs.*
 
+## See it run
+
+Recorded on a laptop with dev sign-in and the built-in demo model (`MODEL_TRANSPORT=fake`), a
+scripted stand-in for the model API, so each plan and answer is scripted. Everything around the
+model is the code that runs on Vercel: the graph, the tools, the policy check and the approval stop.
+
+![Screen recording: signed in as an agent, the user asks how long refunds take for standard orders. The run finishes with an answer that cites the passage refunds-standard#0 as its source.](docs/images/demo-1-policy-answer.gif)
+
+*A policy question: the answer names the knowledge base passage it comes from.*
+
+![Screen recording: the user asks where order ORD-100233 is. The page shows a three-step plan, the tool activity search_knowledge_base and get_order, both ok, and an answer with a cited source.](docs/images/demo-2-order-lookup.gif)
+
+*An order question: the agent plans, searches the knowledge base, looks up the order and answers with a citation.*
+
+![Screen recording: the user asks for a refund of 20.00 on order ORD-100232. The tool activity shows issue_refund proposed, then ok, and the action table shows the policy decision allow, no approval, result ok.](docs/images/demo-3-refund-allowed.gif)
+
+*A refund of 20.00 is under the approval threshold, so the policy allows it and the refund runs.*
+
+![Screen recording: the user asks for a refund of 120.00 on order ORD-100232. The run stops with the status Waiting for approval and a banner saying a team lead decides in the approvals inbox. Pressing Resume before a decision shows Still waiting for a decision on the approval.](docs/images/demo-4-refund-needs-approval.gif)
+
+*A refund of 120.00 is over the threshold, so the run stops and waits for an approver. Resume keeps it waiting until one decides.*
+
 ## The decisions it shows
 
 Each decision comes with its reason, and with its cost where it has one. The planned decisions and every deviation from the plan are in [docs/PLAN.md](docs/PLAN.md).
