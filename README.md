@@ -123,6 +123,46 @@ The [runbook](docs/RUNBOOK.md) has every step. These need the project owner:
 
 ## Developer guide
 
+### Repo layout
+
+```text
+agent-reference-architecture/
+├── vercel.json                  the two services and the public rewrites
+├── .env.example                 local settings (AUTH_MODE=dev)
+├── docs/
+│   ├── ARCHITECTURE.md          diagrams: services, graph, approval, evals
+│   ├── PLAN.md                  the plan, its decisions and the deviations
+│   ├── RUNBOOK.md               provisioning, deploy, operations
+│   └── BUILD-REPORT.md          how it was built and checked
+├── apps/
+│   ├── api/                     FastAPI + LangGraph, Python 3.12, uv
+│   │   ├── main.py              exports `app`
+│   │   ├── pyproject.toml, uv.lock
+│   │   ├── migrations/          documents and chunks, audit log, approvals
+│   │   ├── src/agent_api/
+│   │   │   ├── app.py           app factory, every router under /api
+│   │   │   ├── config.py        settings from env
+│   │   │   ├── services.py      shared objects, built once per process
+│   │   │   ├── api/             routers: health, me, runs, approvals, audit, dev
+│   │   │   ├── security/        jwt, rbac, rate limits, request ids, headers
+│   │   │   ├── guardrails/      pii, injection, input, output, untrusted content
+│   │   │   ├── gateway/         model routing, budgets, pricing, cache, fake model
+│   │   │   ├── rag/             chunking, embeddings, store, retrieval
+│   │   │   ├── tools/           registry, policy, executor
+│   │   │   ├── graph/           state, prompts, the run graph
+│   │   │   ├── runs/            starting, resuming and reading runs
+│   │   │   ├── approvals/  audit/  storage/  observability/
+│   │   │   └── domain/          support-ops seed data and tool backends
+│   │   ├── evals/               datasets, graders, judge, runner
+│   │   └── tests/               unit, e2e, integration, redteam, observability, evals
+│   └── web/                     Next.js: chat, runs, approvals inbox, audit view
+│       ├── app/  lib/
+│       └── e2e/                 browser test in Chrome
+├── infra/firewall/              rules as data + apply script
+├── scripts/smoke.py             smoke test after a deploy
+└── .github/workflows/ci.yml
+```
+
 ### How a request reaches the API
 
 `vercel.json` has two top-level rewrites, and they are the only public surface:
