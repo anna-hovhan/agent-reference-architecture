@@ -35,6 +35,23 @@ logger = logging.getLogger(__name__)
 # Time the backstop leaves after the run deadline for the final event and the state update.
 BACKSTOP_GRACE_SECONDS = 10.0
 
+# Checkpoint reads one GET /api/runs runs at a time: below the database pool's size, so other
+# requests on the instance still get a connection.
+LIST_READ_CONCURRENCY = 2
+
+# Extra index rows GET /api/runs reads, for runs the index has but no checkpoint does.
+LIST_INDEX_MARGIN = 10
+
+
+def action_not_done(action: dict[str, Any]) -> bool:
+    """An action the policy let through that then failed or was stopped: an error from the
+    backend, a grant that did not match, or the gate refusing it on resume. A policy "deny" and a
+    rejected or expired approval ("not_executed") are outcomes of their own, not failures."""
+    status = action.get("result_status")
+    if status in ("error", "needs_approval"):
+        return True
+    return status == "denied" and action.get("decision") != "deny"
+
 
 class RunNotFound(Exception):
     pass
@@ -92,23 +109,37 @@ class RunService:
         """The caller's own runs, newest first: id, question, status and when it started. Admins
         read any run by id, but this list is the caller's own, like a history."""
         await self.s.ready()
-        refs = await self.s.runs.recent(principal.user_id, limit=limit)
-        snapshots = await asyncio.gather(*(self.s.graph.aget_state(self._config(r.run_id)) for r in refs))
+        # The index may hold a few runs with no checkpoint (a start that failed early), so it is
+        # read with a margin, and checkpoints are read in small batches until the list is full: a
+        # list cannot hold every pooled connection, and stops reading once it has enough.
+        refs = await self.s.runs.recent(principal.user_id, limit=limit + LIST_INDEX_MARGIN)
         out: list[dict[str, Any]] = []
-        for ref, snapshot in zip(refs, snapshots, strict=True):
-            if not snapshot or not snapshot.values:
-                continue  # indexed, but no checkpoint was written: its run page would say not found
-            values = dict(snapshot.values)
-            waiting = "approval" in (snapshot.next or ())
-            out.append(
-                {
-                    "run_id": ref.run_id,
-                    "created_at": ref.created_at.isoformat(),
-                    "question": values.get("question"),
-                    "status": "awaiting_approval" if waiting else values.get("status", "running"),
-                    "stop_reason": values.get("stop_reason"),
-                }
+        for start in range(0, len(refs), LIST_READ_CONCURRENCY):
+            batch = refs[start : start + LIST_READ_CONCURRENCY]
+            snapshots = await asyncio.gather(
+                *(self.s.graph.aget_state(self._config(r.run_id)) for r in batch)
             )
+            for ref, snapshot in zip(batch, snapshots, strict=True):
+                if not snapshot or not snapshot.values:
+                    continue  # indexed, but no checkpoint was written: its run page would say not found
+                values = dict(snapshot.values)
+                if values.get("user_id") != principal.user_id:
+                    continue  # the checkpoint is the owner of record, as in get_owned
+                waiting = "approval" in (snapshot.next or ())
+                out.append(
+                    {
+                        "run_id": ref.run_id,
+                        "created_at": ref.created_at.isoformat(),
+                        "question": values.get("question"),
+                        "status": "awaiting_approval" if waiting else values.get("status", "running"),
+                        "stop_reason": values.get("stop_reason"),
+                        # An action that passed the policy and then failed or did not run, so the
+                        # list agrees with the run page's banner.
+                        "action_failed": any(action_not_done(a) for a in values.get("actions", [])),
+                    }
+                )
+                if len(out) == limit:
+                    return out
         return out
 
     # --- invocations ----------------------------------------------------------------------------

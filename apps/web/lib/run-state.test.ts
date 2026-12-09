@@ -79,3 +79,25 @@ test("a replayed action counts as done", () => {
   );
   assert.equal(banner(view)?.text, "Completed.");
 });
+
+test("an action another request is still processing is not reported as failed", () => {
+  const view = fold(
+    'event: final\ndata: {"status": "completed", "answer": "x", "verified": true, "actions": [{"tool": "issue_refund", "decision": "needs_approval", "reason": "refund_above_threshold", "approval_id": "a", "approval_status": "approved", "result_status": "in_progress", "result_reason": "this action is already being processed"}]}\n\n',
+  );
+  assert.equal(banner(view)?.tone, "warn");
+  assert.match(banner(view)?.text ?? "", /still being processed/);
+  assert.doesNotMatch(banner(view)?.text ?? "", /failed|did not run/);
+});
+
+test("mixed outcomes are all named in one banner", () => {
+  const view = fold(
+    'event: final\ndata: {"status": "completed", "answer": "x", "verified": true, "actions": [' +
+      '{"tool": "issue_refund", "decision": "needs_approval", "reason": "r", "approval_id": "a", "approval_status": "approved", "result_status": "error", "result_reason": "At most 9.00 can still be refunded on ORD-1"},' +
+      '{"tool": "close_account", "decision": "needs_approval", "reason": "r", "approval_id": "b", "approval_status": "rejected", "result_status": "not_executed"}' +
+      "]}\n\n",
+  );
+  assert.deepEqual(banner(view), {
+    tone: "error",
+    text: "Completed, but issue_refund failed: At most 9.00 can still be refunded on ORD-1. Rejected by an approver: close_account was not run.",
+  });
+});

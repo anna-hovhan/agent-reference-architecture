@@ -186,7 +186,7 @@ agent-reference-architecture/
 │   ├── api/                     FastAPI + LangGraph, Python 3.12, uv
 │   │   ├── main.py              exports `app`
 │   │   ├── pyproject.toml, uv.lock
-│   │   ├── migrations/          documents and chunks, audit log, approvals
+│   │   ├── migrations/          documents and chunks, audit log, approvals, run index
 │   │   ├── src/agent_api/
 │   │   │   ├── app.py           app factory, every router under /api
 │   │   │   ├── config.py        settings from env

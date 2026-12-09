@@ -388,6 +388,7 @@ def test_run_list_is_the_callers_own_newest_first(idp: FakeIdentityProvider) -> 
         mine = client.get("/api/runs", headers=auth(idp, AGENT)).json()["runs"]
         assert [r["run_id"] for r in mine] == [second, first]
         assert {r["status"] for r in mine} == {"awaiting_approval"}
+        assert {r["action_failed"] for r in mine} == {False}
         assert mine[0]["question"] == "Refund 120.00 on order ORD-100232, it arrived late."
         assert mine[0]["created_at"]
 
@@ -413,14 +414,23 @@ def test_a_failed_run_index_write_does_not_stop_the_run(idp: FakeIdentityProvide
         assert client.get("/api/runs", headers=auth(idp, AGENT)).json()["runs"] == []
 
 
-def test_run_list_skips_runs_without_a_checkpoint(idp: FakeIdentityProvider) -> None:
+def test_run_list_skips_runs_without_a_checkpoint_or_owned_by_someone_else(
+    idp: FakeIdentityProvider,
+) -> None:
     index = InMemoryRunIndex()
     app, _, _ = make_stack(idp, Scenario(), runs=index)
     with TestClient(app) as client:
         run_id = run_id_of(ask(client, idp, AGENT, "How long do refunds take for standard orders?"))
-        asyncio.run(index.add(RunRef(run_id="run_never_checkpointed", user_id=AGENT["sub"])))
+        theirs = run_id_of(ask(client, idp, AGENT_2, "How long do refunds take for standard orders?"))
+        # A wrong index row (the checkpoint belongs to AGENT_2) and rows with no checkpoint.
+        asyncio.run(index.add(RunRef(run_id=theirs, user_id=AGENT["sub"])))
+        for n in range(3):
+            asyncio.run(index.add(RunRef(run_id=f"run_never_checkpointed_{n}", user_id=AGENT["sub"])))
         listed = client.get("/api/runs", headers=auth(idp, AGENT)).json()["runs"]
+        # limit=1 still finds the real run behind the rows that are left out.
+        one = client.get("/api/runs?limit=1", headers=auth(idp, AGENT)).json()["runs"]
     assert [r["run_id"] for r in listed] == [run_id]
+    assert [r["run_id"] for r in one] == [run_id]
 
 
 def test_an_approved_action_the_backend_refuses_keeps_its_reason(idp: FakeIdentityProvider) -> None:
@@ -437,6 +447,7 @@ def test_an_approved_action_the_backend_refuses_keeps_its_reason(idp: FakeIdenti
         assert decided.status_code == 200
         resumed = client.post(f"/api/runs/{run_id}/resume", headers=auth(idp, AGENT)).text
         stored = client.get(f"/api/runs/{run_id}", headers=auth(idp, AGENT)).json()
+        listed = client.get("/api/runs", headers=auth(idp, AGENT)).json()["runs"]
 
     reason = "At most 129.00 can still be refunded on ORD-100232"
     action = final(resumed)["actions"][0]
@@ -449,6 +460,7 @@ def test_an_approved_action_the_backend_refuses_keeps_its_reason(idp: FakeIdenti
         d for n, d in events(resumed) if n == "tool"
     ]
     assert stored["actions"][0]["result_reason"] == reason
+    assert [(r["status"], r["action_failed"]) for r in listed] == [("completed", True)]
     assert services.graph_deps.backend.refunds == {}
 
 

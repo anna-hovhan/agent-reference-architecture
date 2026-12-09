@@ -507,7 +507,10 @@ async def validator(state: RunState, runtime: Runtime[Invocation]) -> dict[str, 
     inv = runtime.context
     _emit(runtime, "status", stage="validating")
     acted = [
-        {k: a[k] for k in ("tool", "args", "decision", "reason", "approval_status", "result_status")}
+        {
+            **{k: a[k] for k in ("tool", "args", "decision", "reason", "approval_status", "result_status")},
+            "result_reason": a.get("result_reason"),
+        }
         for a in state.get("actions", [])
     ]
     content = (

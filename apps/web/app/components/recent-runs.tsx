@@ -11,6 +11,7 @@ type RunSummary = {
   question: string | null;
   status: string;
   stop_reason: string | null;
+  action_failed: boolean;
 };
 
 const STATUS: Record<string, { label: string; tone: string }> = {
@@ -19,6 +20,7 @@ const STATUS: Record<string, { label: string; tone: string }> = {
   stopped: { label: "Stopped", tone: "bg-red-100 text-red-900" },
   blocked: { label: "Blocked", tone: "bg-red-100 text-red-900" },
   running: { label: "Running", tone: "bg-slate-100 text-slate-700" },
+  action_failed: { label: "Action failed", tone: "bg-red-100 text-red-900" },
 };
 
 /**
@@ -59,7 +61,8 @@ export function RecentRuns({
       <h2 className="text-sm font-medium">Your runs</h2>
       <ul className="mt-2 divide-y divide-slate-100 rounded border border-slate-200 text-sm">
         {runs.map((run) => {
-          const status = STATUS[run.status] ?? { label: run.status, tone: "bg-slate-100 text-slate-700" };
+          const key = run.status === "completed" && run.action_failed ? "action_failed" : run.status;
+          const status = STATUS[key] ?? { label: run.status, tone: "bg-slate-100 text-slate-700" };
           return (
             <li key={run.run_id}>
               <Link href={`/runs/${run.run_id}`} className="flex items-center gap-3 px-3 py-2 hover:bg-slate-50">

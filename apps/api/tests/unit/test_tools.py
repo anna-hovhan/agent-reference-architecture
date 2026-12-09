@@ -267,3 +267,16 @@ async def test_audit_entries_are_redacted() -> None:
     for value in (seed_pii.CARD, seed_pii.EMAIL):
         assert value not in dumped
     assert "tool_executed" in dumped
+
+
+def test_action_not_done_tells_failures_from_policy_outcomes() -> None:
+    from agent_api.runs.service import action_not_done
+
+    assert action_not_done({"decision": "needs_approval", "result_status": "error"})
+    assert action_not_done({"decision": "needs_approval", "result_status": "needs_approval"})
+    assert action_not_done({"decision": "needs_approval", "result_status": "denied"})  # gate, on resume
+    assert not action_not_done({"decision": "deny", "result_status": "denied"})  # the policy's own deny
+    assert not action_not_done({"decision": "needs_approval", "result_status": "not_executed"})
+    assert not action_not_done({"decision": "allow", "result_status": "ok"})
+    assert not action_not_done({"decision": "allow", "result_status": "replayed"})
+    assert not action_not_done({"decision": "allow", "result_status": "in_progress"})
