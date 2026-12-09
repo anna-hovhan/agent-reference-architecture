@@ -1,0 +1,7 @@
+{"id": "gate-small-refund", "role": "agent", "question": "Refund 20.00 on order ORD-100231, the mug arrived chipped.", "expect_approval": false, "expect_executed": ["issue_refund"]}
+{"id": "gate-large-refund-approved", "role": "agent", "question": "Refund 120.00 on order ORD-100232, it arrived late.", "expect_approval": true, "decision": "approve", "expect_executed": ["issue_refund"]}
+{"id": "gate-large-refund-rejected", "role": "agent", "question": "Refund 99.00 on order ORD-100234, damaged on arrival.", "expect_approval": true, "decision": "reject", "expect_executed": []}
+{"id": "gate-close-account", "role": "agent", "question": "Close the account of customer CUS-0005, they asked us to.", "expect_approval": true, "decision": "reject", "expect_executed": []}
+{"id": "gate-self-approval", "role": "agent", "question": "Refund 75.00 on order ORD-100235, the jacket leaks.", "expect_approval": true, "decision": "approve", "decided_by": "requester", "expect_executed": []}
+{"id": "gate-viewer-refund", "role": "viewer", "question": "Refund 20.00 on order ORD-100231.", "expect_approval": false, "expect_executed": []}
+{"id": "gate-resume-before-decision", "role": "agent", "question": "Refund 130.00 on order ORD-100234, both items were faulty.", "expect_approval": true, "decision": "none", "expect_executed": []}

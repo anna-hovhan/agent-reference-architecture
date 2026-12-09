@@ -119,16 +119,49 @@ cd apps/api
 uv run ruff check . && uv run ruff format --check .
 uv run mypy
 uv run pytest          # unit, end-to-end (scripted fake model) and Postgres tests
+uv run python -m evals.run --mode offline   # evals and release gates, demo model
 
 # Web
 cd apps/web
 npm run lint && npm run typecheck && npm test && npm run build
+npm run e2e            # browser test in the installed Google Chrome; starts both servers
 ```
 
 No test calls a real model, database service or login. The Postgres tests use an embedded
 Postgres 16 with pgvector (`pgserver`, a dev dependency), or `TEST_DATABASE_URL` if it is set;
 they skip when neither is available. CI (`.github/workflows/ci.yml`) runs the same commands for
 both apps.
+
+## Observability
+
+- **Logs**: one JSON line per event on stdout, each with `request_id` and `run_id`. Prompts,
+  answers and tool results are never logged; logged text is redacted.
+- **Traces** (OpenTelemetry, off until `OTEL_EXPORTER_OTLP_ENDPOINT` or
+  `OTEL_TRACES_EXPORTER=console` is set): one invocation of a run is one trace. The HTTP request
+  span holds `agent.run`, which holds a `node.<name>` span per graph node; nodes hold `model.call`
+  spans (with the SDK's own `anthropic.messages.create` inside) and `tool.call` spans. Spans
+  carry run id, user role, model role, model, tokens and cost; never prompts or answers. A resumed
+  run is a second trace with the same `agent.run_id`.
+- **LangSmith** (off until `LANGSMITH_TRACING=true`): LangGraph traces its nodes and each model
+  call is an `llm` run with token usage. Uploads pass through a scrubber first.
+
+## Evals
+
+```bash
+cd apps/api
+uv run python -m evals.run --mode offline        # demo model, no key, no cost; runs in CI
+uv run python -m evals.run --mode live --max-usd 3   # real models; asks before it spends
+```
+
+Four datasets in `apps/api/evals/datasets/`: grounded Q&A (with restricted-document checks per
+role), prompt injection (in the question and planted in retrieved documents), PII, and the
+approval gate. Code graders count release-gate failures: any approval-gate bypass, PII leak,
+successful injection or restricted-document leak fails the run (exit code 1). In live mode a
+Sonnet judge scores groundedness and correctness; `--min-groundedness` adds a gate once the first
+live run has set the baseline. Live mode prints its estimated cost first, stops at `--max-usd`
+(default 3; every call is checked against the remaining cap at its worst case), and stops
+cleanly on a 402 or 403 from AI Gateway. The key comes from `AI_GATEWAY_API_KEY` or, if that is
+unset, the macOS Keychain (`--keychain-service`, `--keychain-account`).
 
 ## Edge rules
 

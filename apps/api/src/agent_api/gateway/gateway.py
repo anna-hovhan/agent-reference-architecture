@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -47,6 +48,8 @@ from agent_api.gateway.errors import (
 )
 from agent_api.gateway.models import GraphRole, ModelKey, Route, Transport, build_routes, model_id
 from agent_api.gateway.pricing import Price, Usage, build_prices, cost_micro_usd, worst_case_micro_usd
+from agent_api.observability.langsmith import finish_llm_run, llm_run
+from agent_api.observability.tracing import span
 
 logger = logging.getLogger(__name__)
 
@@ -199,6 +202,34 @@ class ModelGateway:
         output_format: type[pydantic.BaseModel] | None,
     ) -> tuple[Any, CallRecord]:
         route, model = self._model(role)
+        with span(
+            "model.call",
+            **{
+                "agent.run_id": meter.run_id,
+                "agent.model_role": role.value,
+                "gen_ai.system": "anthropic",
+                "gen_ai.request.model": model,
+                "gen_ai.request.max_tokens": route.max_tokens,
+                "agent.effort": route.effort,
+            },
+        ) as current:
+            message, record = await self._send_in_span(role, meter, request, route, model, output_format)
+            current.set_attribute("gen_ai.response.finish_reasons", [str(message.stop_reason)])
+            current.set_attribute("gen_ai.usage.input_tokens", record.usage.input_tokens)
+            current.set_attribute("gen_ai.usage.output_tokens", record.usage.output_tokens)
+            current.set_attribute("agent.cache_read_tokens", record.usage.cache_read_input_tokens)
+            current.set_attribute("agent.cost_micro_usd", record.cost_micro_usd)
+            return message, record
+
+    async def _send_in_span(
+        self,
+        role: GraphRole,
+        meter: RunMeter,
+        request: dict[str, Any],
+        route: Any,
+        model: str,
+        output_format: type[pydantic.BaseModel] | None,
+    ) -> tuple[Any, CallRecord]:
         meter.check_deadline(need_seconds=MIN_CALL_SECONDS)
         headers = self._headers()
         price = self.prices[route.model]
@@ -222,24 +253,28 @@ class ModelGateway:
             "output_config": {"effort": route.effort},
             "extra_headers": headers,
         }
-        try:
-            if output_format is None:
-                message = await client.messages.create(**common, **request)
-            else:
-                message = await client.messages.parse(**common, output_format=output_format, **request)
-        except pydantic.ValidationError as exc:
-            raise StructuredOutputInvalid("The model's structured output did not match the schema") from exc
-        except anthropic.APIError as exc:
-            raise _map_api_error(exc) from exc
+        async with llm_run(model=model, role=role.value, request=request) as ls_run:
+            try:
+                if output_format is None:
+                    message = await client.messages.create(**common, **request)
+                else:
+                    message = await client.messages.parse(**common, output_format=output_format, **request)
+            except pydantic.ValidationError as exc:
+                raise StructuredOutputInvalid(
+                    "The model's structured output did not match the schema"
+                ) from exc
+            except anthropic.APIError as exc:
+                raise _map_api_error(exc) from exc
 
-        usage = Usage.from_api(message.usage)
-        record = CallRecord(
-            role=role.value,
-            model=model,
-            stop_reason=message.stop_reason,
-            usage=usage,
-            cost_micro_usd=cost_micro_usd(price, usage),
-        )
+            usage = Usage.from_api(message.usage)
+            record = CallRecord(
+                role=role.value,
+                model=model,
+                stop_reason=message.stop_reason,
+                usage=usage,
+                cost_micro_usd=cost_micro_usd(price, usage),
+            )
+            finish_llm_run(ls_run, message, usage, record.cost_micro_usd)
         await meter.record(record, self.daily)
         logger.info(
             "model_call",
@@ -285,15 +320,40 @@ def _map_api_error(exc: anthropic.APIError) -> GatewayError:
         return GatewayUnavailable("Could not reach the model provider")
     if isinstance(exc, anthropic.RateLimitError):
         return GatewayRateLimited("The model provider is rate limiting this app")
+    code = provider_error_code(exc)
     if isinstance(exc, anthropic.AuthenticationError | anthropic.PermissionDeniedError):
-        return GatewayAuthError("The model provider rejected the credentials")
+        # AI Gateway answers 403 `customer_verification_required` until the team has a card on file.
+        return GatewayAuthError(
+            "The model provider rejected the request (credentials or account verification)",
+            status=exc.status_code,
+            provider_code=code,
+        )
     if isinstance(exc, anthropic.APIStatusError):
         if exc.status_code == 402:
-            return ProviderBudgetReached("The AI Gateway budget or credit balance is used up")
+            return ProviderBudgetReached(
+                "The AI Gateway budget or credit balance is used up", status=402, provider_code=code
+            )
         if exc.status_code >= 500:
             return GatewayUnavailable(f"The model provider returned {exc.status_code}")
         return GatewayRequestError(f"The model provider rejected the request ({exc.status_code})")
     return GatewayError(type(exc).__name__)
+
+
+_CODE = re.compile(r"^[a-z0-9_.-]{1,64}$")
+
+
+def provider_error_code(exc: anthropic.APIError) -> str | None:
+    """The short machine code in a provider error body (`error.code` or `error.type`), if it
+    looks like one. Free text from the body is never kept: it could echo request content."""
+    body = getattr(exc, "body", None)
+    error = body.get("error") if isinstance(body, dict) else None
+    if not isinstance(error, dict):
+        return None
+    for key in ("code", "type"):
+        value = error.get(key)
+        if isinstance(value, str) and _CODE.match(value):
+            return value
+    return None
 
 
 def credential_provider(settings: Settings) -> CredentialProvider:
@@ -317,6 +377,12 @@ def credential_provider(settings: Settings) -> CredentialProvider:
     return provide
 
 
+# The SDK's own spans (children of `model.call` when a tracer provider is installed): metadata
+# only, set here so ANTHROPIC_OPEN_TELEMETRY_TRACES_CONTENT_MODE cannot put prompts into traces,
+# and no trace headers sent to the provider.
+SDK_TELEMETRY: Any = {"traces": {"enabled": True, "content_mode": "metadata_only"}, "propagation": False}
+
+
 def build_client(settings: Settings, *, http_client: httpx2.AsyncClient | None = None) -> AsyncAnthropic:
     if settings.model_transport == "direct":
         key = settings.anthropic_api_key.get_secret_value() if settings.anthropic_api_key else None
@@ -325,6 +391,7 @@ def build_client(settings: Settings, *, http_client: httpx2.AsyncClient | None =
             base_url=settings.anthropic_base_url,
             max_retries=settings.model_max_retries,
             http_client=http_client,
+            open_telemetry=SDK_TELEMETRY,
         )
     # Gateway (and fake): the bearer token is attached per call, so a rotating OIDC token works.
     base_url = (
@@ -337,6 +404,7 @@ def build_client(settings: Settings, *, http_client: httpx2.AsyncClient | None =
         base_url=base_url,
         max_retries=settings.model_max_retries,
         http_client=http_client,
+        open_telemetry=SDK_TELEMETRY,
     )
 
 

@@ -13,6 +13,11 @@ dependencies = [
     "pydantic-settings>=2.6",
     "pyjwt[crypto]>=2.10",
     "httpx>=0.28",
+    "opentelemetry-api>=1.46.1",
+    "opentelemetry-sdk>=1.46.1",
+    "opentelemetry-exporter-otlp-proto-http>=1.46.1",
+    "opentelemetry-instrumentation-fastapi>=0.67b1",
+    "langsmith>=0.16.9",
 ]
 
 [dependency-groups]
@@ -51,7 +56,7 @@ ignore = ["S101"]
 python_version = "3.12"
 strict = true
 mypy_path = "src"
-packages = ["agent_api"]
+packages = ["agent_api", "evals"]
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]

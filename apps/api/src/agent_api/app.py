@@ -18,7 +18,9 @@ from agent_api import __version__
 from agent_api.api import approvals, audit, dev, health, me, runs
 from agent_api.api.errors import install_error_handlers
 from agent_api.config import Settings, get_settings
+from agent_api.observability.langsmith import configure_langsmith
 from agent_api.observability.logging import configure_logging
+from agent_api.observability.tracing import configure_tracing, instrument_app, shutdown_tracing
 from agent_api.security.middleware import (
     BodySizeLimitMiddleware,
     RequestContextMiddleware,
@@ -34,12 +36,15 @@ def create_app(settings: Settings | None = None, services: AppServices | None = 
     if settings.auth_mode == "dev" and settings.is_deployed:  # Settings already refuse this
         raise RuntimeError("AUTH_MODE=dev cannot run on a deployed environment")
     configure_logging(settings.log_level)
+    tracing = configure_tracing(settings.service_name, settings.environment)
+    configure_langsmith(settings)
     services = services or build_services(settings)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         yield
         await services.aclose()
+        shutdown_tracing()
 
     show_docs = not settings.is_deployed
     app = FastAPI(
@@ -64,4 +69,6 @@ def create_app(settings: Settings | None = None, services: AppServices | None = 
     app.add_middleware(BodySizeLimitMiddleware, max_bytes=settings.max_request_bytes)
     app.add_middleware(SecurityHeadersMiddleware, docs_paths=(f"{API_PREFIX}/docs",))
     app.add_middleware(RequestContextMiddleware)
+    if tracing:
+        instrument_app(app)
     return app

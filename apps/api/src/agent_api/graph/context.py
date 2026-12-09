@@ -4,7 +4,7 @@ the raw question (first invocation only), the PII vault, the run meter and the e
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from agent_api.gateway.budget import RunMeter
 from agent_api.guardrails.pii import PiiVault
@@ -21,3 +21,5 @@ class Invocation:
     meter: RunMeter
     raw_question: str | None = None
     vault: PiiVault = field(default_factory=PiiVault)
+    # The OpenTelemetry context of the run's `agent.run` span; node spans are its children.
+    trace_context: Any = None

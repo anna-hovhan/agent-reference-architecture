@@ -38,6 +38,7 @@ from agent_api.graph.context import Invocation
 from agent_api.graph.state import Action, RunState
 from agent_api.guardrails.output import CITATION, UNVERIFIED, DraftAnswer
 from agent_api.guardrails.untrusted import wrap
+from agent_api.observability.tracing import set_error, tracer
 from agent_api.tools.executor import ToolContext, args_digest
 from agent_api.tools.policy import authorize_action
 
@@ -123,18 +124,33 @@ async def _screen_chunks(
 def _guarded(name: str, node: Node) -> Node:
     async def run(state: RunState, runtime: Runtime[Invocation]) -> dict[str, Any]:
         inv = runtime.context
-        try:
-            update = await node(state, runtime)
-        except GraphBubbleUp:
-            raise  # interrupts and other control flow belong to LangGraph
-        except GatewayError as exc:
-            logger.info("run_stopped", extra={"node": name, "reason": exc.reason})
-            update = {"status": "stopped", "stop_reason": exc.reason}
-        except Exception as exc:
-            logger.exception("node_failed", extra={"node": name, "exc_type": type(exc).__name__})
-            update = {"status": "stopped", "stop_reason": "internal_error"}
-        update["usage"] = inv.meter.usage.model_dump(mode="json")
-        return update
+        with tracer().start_as_current_span(
+            f"node.{name}",
+            context=inv.trace_context,
+            attributes={
+                "agent.run_id": state.get("run_id") or inv.meter.run_id,
+                "agent.node": name,
+                "enduser.role": inv.principal.role.value,
+            },
+            record_exception=False,
+            set_status_on_exception=False,
+        ) as current:
+            try:
+                update = await node(state, runtime)
+            except GraphBubbleUp:
+                current.set_attribute("agent.interrupted", True)
+                raise  # interrupts and other control flow belong to LangGraph
+            except GatewayError as exc:
+                logger.info("run_stopped", extra={"node": name, "reason": exc.reason})
+                set_error(current, exc.reason)
+                update = {"status": "stopped", "stop_reason": exc.reason}
+            except Exception as exc:
+                logger.exception("node_failed", extra={"node": name, "exc_type": type(exc).__name__})
+                current.record_exception(exc)
+                set_error(current, "internal_error")
+                update = {"status": "stopped", "stop_reason": "internal_error"}
+            update["usage"] = inv.meter.usage.model_dump(mode="json")
+            return update
 
     return run
 

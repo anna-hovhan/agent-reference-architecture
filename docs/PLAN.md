@@ -180,12 +180,12 @@ Exit: end-to-end tests with the fake model cover the direct path, the planned pa
 Exit: type check and build pass; a browser test runs ask, approval and resume against the local stack.
 
 ### Phase 7. Observability and evals
-- [ ] LangSmith tracing switched by env; the Anthropic client wrapped so token usage shows in traces
-- [ ] OpenTelemetry: FastAPI instrumentation plus spans for graph nodes, model calls and tool calls; run id, role, model, tokens and cost as attributes; OTLP exporter configured by env
-- [ ] Structured JSON logs with request id and run id; no secrets or raw PII
-- [ ] `evals/`: datasets (grounded Q&A, injection, PII, approval gate), code graders where possible, a model judge for groundedness and correctness
-- [ ] `eval-offline` (fake model, in CI) and `eval-live` (real models, prints its cost, run only with approval)
-- [ ] Release gates: zero approval-gate bypasses, zero PII leaks, zero successful injections on the set; a groundedness threshold set after the first live run
+- [x] LangSmith tracing switched by env; the Anthropic client wrapped so token usage shows in traces (each model call recorded as an `llm` run by the gateway; deviation 48)
+- [x] OpenTelemetry: FastAPI instrumentation plus spans for graph nodes, model calls and tool calls; run id, role, model, tokens and cost as attributes; OTLP exporter configured by env
+- [x] Structured JSON logs with request id and run id; no secrets or raw PII
+- [x] `evals/`: datasets (grounded Q&A, injection, PII, approval gate), code graders where possible, a model judge for groundedness and correctness
+- [x] `eval-offline` (fake model, in CI) and `eval-live` (real models, prints its cost, run only with approval)
+- [x] Release gates: zero approval-gate bypasses, zero PII leaks, zero successful injections on the set; a groundedness threshold set after the first live run (gates enforced by exit code; the groundedness threshold value waits for the first live run: `--min-groundedness`)
 
 Exit: offline evals run in CI; a trace for one run shows every node, model call and tool call under one trace id.
 
@@ -325,4 +325,12 @@ Phase 6:
 45. **A run page, `/runs/{id}`, holds the Resume button**, so a requester can come back to a run after an approver decided. The chat view streams progress (stage, plan steps, tool activity) as it happens; the answer itself arrives once, after the output guard (deviation 39).
 46. **`MODEL_TRANSPORT=fake` answers with a built-in demo model** (`gateway/demo.py`) when no test supplies one: deterministic rules that search, look up, propose actions and cite the passage they quote. Local runs, the browser test and the offline evals need no key and cost nothing. The fake transport is still refused on deployments.
 47. **The browser test uses the installed Google Chrome** (`channel: "chrome"`), so no browser is downloaded. It starts uvicorn and `next dev` itself and runs two flows: ask, approve and resume (plus the audit trail), and ask, reject and resume. A CI job runs it on GitHub's Ubuntu image, which ships Chrome; that job has not run yet because nothing is pushed.
+
+Phase 7:
+
+48. **LangSmith gets each model call from the gateway, not from `wrap_anthropic`.** `wrap_anthropic` patches `messages.create` and `messages.stream` on one client instance. The gateway calls `with_options()` per call (to fit the timeout to the run's deadline), which returns a fresh copy without the patches, and structured calls use `messages.parse`, which the wrapper does not cover. So the gateway opens a LangSmith `llm` run around every call itself and closes it with `usage_metadata` (input, output and cache tokens) and the cost. LangGraph's own LangSmith callbacks trace the nodes. The LangSmith client is installed with `hide_inputs`, `hide_outputs` and `hide_metadata` set to a scrubber that removes personal data from strings and replaces objects that are not plain data (the invocation context, which holds the raw question and the PII vault) with their type name. Delivery to LangSmith itself was not exercised (no key); the hooks are unit-tested.
+49. **The Anthropic SDK's native OpenTelemetry spans are pinned in code** to `metadata_only` with trace propagation off, so `ANTHROPIC_OPEN_TELEMETRY_TRACES_CONTENT_MODE=content` cannot put prompts into traces and no trace headers go to the provider. Those spans (`anthropic.messages.create`, `anthropic.messages.count_tokens`) nest under the gateway's `model.call` span.
+50. **One invocation is one trace.** The `agent.run` span is started but not made current, because the run is an async generator that yields to the server between events; node spans name it as their parent explicitly. A resumed run is a second trace with the same `agent.run_id` attribute. The per-chunk `http send` spans of the streamed response are left out, and health checks are not traced.
+51. **Evals run in-process through the HTTP API**, a fresh app and seed data per case, so the guards, tool gate, approvals and audit log under test are the real ones; only the model differs (demo model offline, AI Gateway live). `eval-offline` and `eval-live` are `python -m evals.run --mode offline|live`. Graders also count restricted-document leaks (a viewer getting agent or admin text) and gate on them. Offline, 3 of 12 grounded Q&A cases miss (the deterministic hash embeddings rank another passage first and the demo model quotes it); that is reported, not gated, and is not a measure of the real models. The judge uses the grounding route (Sonnet, low effort).
+52. **The live eval's cost cap is enforced by the gateway, not only by the runner.** All eval users share one daily-spend counter whose limit is `--max-usd`, and the gateway checks each call's worst case against what is left before sending it, so the cap cannot be overshot (tested with a scripted model at a $0.05 cap). The estimate printed first is an offline dry run's token use priced at the real models, times `--estimate-factor` (5), plus $0.01 per judged case. One small preflight call detects a 402 or 403 before any case runs. The provider's short error code (for example `customer_verification_required`) is now kept in the error details for 401/402/403 responses; free text from the provider's body is never kept.
 

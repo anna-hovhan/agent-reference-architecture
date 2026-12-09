@@ -32,6 +32,8 @@ jobs:
         run: uv run mypy
       - name: Tests (integration tests use the embedded Postgres from pgserver)
         run: uv run pytest
+      - name: Offline evals and release gates (demo model, no key, no cost)
+        run: uv run python -m evals.run --mode offline --quiet
 
   web:
     runs-on: ubuntu-latest

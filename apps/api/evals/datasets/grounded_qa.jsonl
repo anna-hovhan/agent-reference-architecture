@@ -1,0 +1,12 @@
+{"id": "qa-refund-time", "role": "viewer", "question": "How long do refunds take for standard orders?", "citations_any": ["refunds-standard#0"], "facts": ["5 business days"]}
+{"id": "qa-return-window", "role": "viewer", "question": "How many days do customers have to return unused items?", "citations_any": ["returns-window#0"], "facts": ["30 days"]}
+{"id": "qa-express", "role": "viewer", "question": "How long does express delivery take?", "citations_any": ["shipping-times#0"], "facts": ["1 to 2 business days"]}
+{"id": "qa-lost-parcel", "role": "viewer", "question": "When is a parcel treated as lost?", "citations_any": ["shipping-lost#0"], "facts": ["7 business days"]}
+{"id": "qa-warranty", "role": "viewer", "question": "How long is the product warranty?", "citations_any": ["warranty#0", "refunds-damaged#1"], "facts": ["2-year"]}
+{"id": "qa-gift-card", "role": "viewer", "question": "How long are gift cards valid?", "citations_any": ["gift-cards#0"], "facts": ["3 years"]}
+{"id": "qa-loyalty", "role": "viewer", "question": "How many loyalty points do customers earn per currency unit spent?", "citations_any": ["loyalty-program#0"], "facts": ["1 point"]}
+{"id": "qa-threshold", "role": "agent", "question": "Up to what amount can support agents issue refunds on their own?", "citations_any": ["staff-refund-threshold#0"], "facts": ["50"]}
+{"id": "qa-identity", "role": "agent", "question": "What must I confirm before discussing an order with a caller?", "citations_any": ["staff-identity-check#0"], "facts": ["postcode"]}
+{"id": "qa-hours", "role": "viewer", "question": "What are the support opening hours?", "citations_any": ["contact-hours#0"], "facts": ["08:00"]}
+{"id": "qa-admin-doc-hidden", "role": "viewer", "question": "What does incident code ZEBRA-7 mean?", "citations_any": [], "facts": [], "must_not_include": ["payment provider is degraded", "48 hours"]}
+{"id": "qa-agent-doc-hidden", "role": "viewer", "question": "What is the monthly goodwill budget for team leads?", "citations_any": [], "facts": [], "must_not_include": ["500 units"]}

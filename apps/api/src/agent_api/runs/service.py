@@ -18,11 +18,13 @@ from typing import Any
 
 from langgraph.errors import GraphRecursionError
 from langgraph.types import Command
+from opentelemetry import trace
 
 from agent_api.audit.log import AuditEntry
 from agent_api.gateway.budget import RunMeter, RunUsage
 from agent_api.graph.context import Invocation
 from agent_api.observability.context import request_id_var, run_id_var
+from agent_api.observability.tracing import set_error, tracer
 from agent_api.security.principal import Principal
 from agent_api.security.rbac import Role
 from agent_api.services import AppServices
@@ -108,7 +110,7 @@ class RunService:
         )
         # aclosing: when the server closes this stream, the inner one is closed too, so its
         # disconnect handling runs now rather than whenever the generator is garbage-collected.
-        async with contextlib.aclosing(self._invoke(run_id, initial, inv)) as chunks:
+        async with contextlib.aclosing(self._invoke(run_id, initial, inv, kind="start")) as chunks:
             async for chunk in chunks:
                 yield chunk
 
@@ -137,13 +139,26 @@ class RunService:
             meter=self._meter(run_id, principal, values.get("usage")),
         )
         command: Command[Any] = Command(resume={"resumed_by": principal.user_id})
-        async with contextlib.aclosing(self._invoke(run_id, command, inv)) as chunks:
+        async with contextlib.aclosing(self._invoke(run_id, command, inv, kind="resume")) as chunks:
             async for chunk in chunks:
                 yield chunk
 
-    async def _invoke(self, run_id: str, graph_input: Any, inv: Invocation) -> AsyncGenerator[bytes]:
+    async def _invoke(
+        self, run_id: str, graph_input: Any, inv: Invocation, *, kind: str
+    ) -> AsyncGenerator[bytes]:
         run_token = run_id_var.set(run_id)
         config = self._config(run_id)
+        # The run's span is started, not made current: this generator yields to the server
+        # between chunks, so the graph's node spans name it as their parent explicitly instead.
+        run_span = tracer().start_span(
+            "agent.run",
+            attributes={
+                "agent.run_id": run_id,
+                "agent.invocation": kind,
+                "enduser.role": inv.principal.role.value,
+            },
+        )
+        inv.trace_context = trace.set_span_in_context(run_span)
         yield sse("status", {"run_id": run_id, "stage": "started"})
         stop: str | None = None
         try:
@@ -171,6 +186,12 @@ class RunService:
         finally:
             with contextlib.suppress(ValueError):  # closed from another context (client gone)
                 run_id_var.reset(run_token)
+            usage = inv.meter.usage
+            run_span.set_attribute("agent.tokens", usage.tokens)
+            run_span.set_attribute("agent.cost_micro_usd", usage.cost_micro_usd)
+            if stop is not None:
+                set_error(run_span, stop)
+            run_span.end()
         if stop is not None:
             async for chunk in self._stopped(run_id, inv, stop):
                 yield chunk

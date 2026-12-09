@@ -23,6 +23,7 @@ from pydantic import BaseModel
 from agent_api.audit.log import AuditEntry, AuditLog
 from agent_api.domain.backend import BackendError, SupportBackend
 from agent_api.guardrails.pii import PiiVault
+from agent_api.observability.tracing import span
 from agent_api.rag.retrieval import RetrievedChunk, Retriever
 from agent_api.security.principal import Principal
 from agent_api.storage.kv import KeyValueStore
@@ -112,6 +113,30 @@ class ToolExecutor:
         ctx: ToolContext,
         call_id: str,
         grant: ApprovalGrant | None = None,
+    ) -> ToolResult:
+        spec = self.registry.get(tool)
+        with span(
+            "tool.call",
+            **{
+                "agent.run_id": ctx.run_id,
+                "agent.tool": tool,
+                "agent.tool_kind": spec.kind if spec else None,
+                "enduser.role": ctx.principal.role.value,
+                "agent.approval_id": grant.approval_id if grant else None,
+            },
+        ) as current:
+            result = await self._execute(tool, args, ctx=ctx, call_id=call_id, grant=grant)
+            current.set_attribute("agent.tool_status", result.status)
+            return result
+
+    async def _execute(
+        self,
+        tool: str,
+        args: dict[str, Any],
+        *,
+        ctx: ToolContext,
+        call_id: str,
+        grant: ApprovalGrant | None,
     ) -> ToolResult:
         decision = authorize_action(
             ctx.principal, tool, args, registry=self.registry, refund_threshold=self._threshold
