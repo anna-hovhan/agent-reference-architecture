@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1140 470" width="1140" height="470" role="img" aria-label="Diagram of the build on Vercel: a browser reaches Vercel Firewall, then Vercel Services routing, which sends pages to the Next.js web app and API calls to the FastAPI and LangGraph API. The API uses Clerk for JWTs and roles, Neon Postgres with pgvector, Upstash Redis, and AI Gateway in front of Claude Haiku, Sonnet, and Opus. Traces go to OpenTelemetry and LangSmith; the evals run in CI and live with a spending cap.">
+<defs><pattern id="d" width="16" height="16" patternUnits="userSpaceOnUse"><rect x="7.3" y="7.3" width="1.4" height="1.4" fill="#8f7cff" opacity="0.22"/></pattern></defs>
+<rect width="1140" height="470" fill="#0b0d26"/><rect width="1140" height="470" fill="url(#d)"/>
+<rect x="16.5" y="12.5" width="1107" height="24" rx="6" fill="none" stroke="#2e3166"/>
+<text x="30" y="29" font-family="&quot;IBM Plex Mono&quot;, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" fill="#9c9fc4">what each layer became on Vercel</text>
+<path d="M157.2,110 L250,110" fill="none" stroke="#8f7cff" stroke-opacity="0.55" stroke-width="1"/>
+<path d="M510,110 L593.6,110" fill="none" stroke="#8f7cff" stroke-opacity="0.55" stroke-width="1"/>
+<path d="M846.4,110 L930.4,110" fill="none" stroke="#8f7cff" stroke-opacity="0.55" stroke-width="1"/>
+<path d="M720,127 L720,193" fill="none" stroke="#8f7cff" stroke-opacity="0.55" stroke-width="1"/>
+<path d="M604.4,210 L467.2,210" fill="none" stroke="#8f7cff" stroke-opacity="0.45" stroke-width="1" stroke-dasharray="3 5"/>
+<path d="M862.2,210 L835.6,210" fill="none" stroke="#8f7cff" stroke-opacity="0.45" stroke-width="1" stroke-dasharray="3 5"/>
+<path d="M720,227 L720,250 Q720,260 710,260 L160,260 Q150,260 150,270 L150,293" fill="none" stroke="#8f7cff" stroke-opacity="0.55" stroke-width="1"/>
+<path d="M720,227 L720,250 Q720,260 710,260 L420,260 Q410,260 410,270 L410,293" fill="none" stroke="#8f7cff" stroke-opacity="0.55" stroke-width="1"/>
+<path d="M720,227 L720,250 Q720,260 710,260 L700,260 Q690,260 690,270 L690,293" fill="none" stroke="#8f7cff" stroke-opacity="0.55" stroke-width="1"/>
+<path d="M720,227 L720,250 Q720,260 730,260 L940,260 Q950,260 950,270 L950,293" fill="none" stroke="#8f7cff" stroke-opacity="0.55" stroke-width="1"/>
+<path d="M950,327 L950,393" fill="none" stroke="#8f7cff" stroke-opacity="0.55" stroke-width="1"/>
+<rect x="62.8" y="93" width="94.4" height="34" rx="8" fill="#0b0d26" stroke="#2e3166" stroke-width="1"/>
+<rect x="76.8" y="107" width="6" height="6" fill="#5b4fe0"/>
+<text x="90.8" y="114" font-family="&quot;IBM Plex Mono&quot;, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="500" fill="#c9c6ea">browser</text>
+<rect x="250" y="93" width="260" height="34" rx="8" fill="#0b0d26" stroke="#2e3166" stroke-width="1"/>
+<rect x="264" y="107" width="6" height="6" fill="#5b4fe0"/>
+<text x="278" y="114" font-family="&quot;IBM Plex Mono&quot;, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="500" fill="#c9c6ea">edge security: Vercel Firewall</text>
+<rect x="593.6" y="93" width="252.8" height="34" rx="8" fill="#0b0d26" stroke="#2e3166" stroke-width="1"/>
+<rect x="607.6" y="107" width="6" height="6" fill="#5b4fe0"/>
+<text x="621.6" y="114" font-family="&quot;IBM Plex Mono&quot;, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="500" fill="#c9c6ea">API gateway: Services routing</text>
+<rect x="930.4" y="93" width="159.2" height="34" rx="8" fill="#0b0d26" stroke="#2e3166" stroke-width="1"/>
+<rect x="944.4" y="107" width="6" height="6" fill="#5b4fe0"/>
+<text x="958.4" y="114" font-family="&quot;IBM Plex Mono&quot;, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="500" fill="#c9c6ea">web app: Next.js</text>
+<rect x="192.8" y="193" width="274.4" height="34" rx="8" fill="#0b0d26" stroke="#2e3166" stroke-width="1"/>
+<rect x="206.8" y="207" width="6" height="6" fill="#5b4fe0"/>
+<text x="220.8" y="214" font-family="&quot;IBM Plex Mono&quot;, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="500" fill="#c9c6ea">traces: OpenTelemetry, LangSmith</text>
+<rect x="598.4" y="187" width="243.2" height="46" rx="12" fill="#b794f6" opacity="0.10"/>
+<rect x="604.4" y="193" width="231.2" height="34" rx="8" fill="#0b0d26" stroke="#eadcff" stroke-width="1"/>
+<rect x="618.4" y="207" width="6" height="6" fill="#f5edff"/>
+<text x="632.4" y="214" font-family="&quot;IBM Plex Mono&quot;, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="500" fill="white">API: FastAPI and LangGraph</text>
+<rect x="862.2" y="193" width="245.6" height="34" rx="8" fill="#0b0d26" stroke="#2e3166" stroke-width="1"/>
+<rect x="876.2" y="207" width="6" height="6" fill="#5b4fe0"/>
+<text x="890.2" y="214" font-family="&quot;IBM Plex Mono&quot;, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="500" fill="#c9c6ea">evals in CI, live with a cap</text>
+<rect x="52.4" y="293" width="195.2" height="34" rx="8" fill="#0b0d26" stroke="#2e3166" stroke-width="1"/>
+<rect x="66.4" y="307" width="6" height="6" fill="#5b4fe0"/>
+<text x="80.4" y="314" font-family="&quot;IBM Plex Mono&quot;, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="500" fill="#c9c6ea">auth: Clerk, JWT role</text>
+<rect x="294.4" y="293" width="231.2" height="34" rx="8" fill="#0b0d26" stroke="#2e3166" stroke-width="1"/>
+<rect x="308.4" y="307" width="6" height="6" fill="#5b4fe0"/>
+<text x="322.4" y="314" font-family="&quot;IBM Plex Mono&quot;, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="500" fill="#c9c6ea">RAG, state: Neon, pgvector</text>
+<rect x="567.2" y="293" width="245.6" height="34" rx="8" fill="#0b0d26" stroke="#2e3166" stroke-width="1"/>
+<rect x="581.2" y="307" width="6" height="6" fill="#5b4fe0"/>
+<text x="595.2" y="314" font-family="&quot;IBM Plex Mono&quot;, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="500" fill="#c9c6ea">limits, spend: Upstash Redis</text>
+<rect x="892" y="293" width="116" height="34" rx="8" fill="#0b0d26" stroke="#2e3166" stroke-width="1"/>
+<rect x="906" y="307" width="6" height="6" fill="#5b4fe0"/>
+<text x="920" y="314" font-family="&quot;IBM Plex Mono&quot;, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="500" fill="#c9c6ea">AI Gateway</text>
+<rect x="834.4" y="393" width="231.2" height="34" rx="8" fill="#0b0d26" stroke="#2e3166" stroke-width="1"/>
+<rect x="848.4" y="407" width="6" height="6" fill="#5b4fe0"/>
+<text x="862.4" y="414" font-family="&quot;IBM Plex Mono&quot;, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="500" fill="#c9c6ea">Claude Haiku, Sonnet, Opus</text>
+</svg>

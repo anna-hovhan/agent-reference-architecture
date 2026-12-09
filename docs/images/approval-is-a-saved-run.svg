@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 300" width="1100" height="300" role="img" aria-label="Diagram: a requester asks for a refund above the threshold. The graph interrupts, the run is checkpointed in Postgres and the function ends. An approver who is not the requester decides once; the requester resumes the run; the action runs once with an idempotency key, and the audit log records it.">
+<defs><pattern id="d" width="16" height="16" patternUnits="userSpaceOnUse"><rect x="7.3" y="7.3" width="1.4" height="1.4" fill="#8f7cff" opacity="0.22"/></pattern></defs>
+<rect width="1100" height="300" fill="#0b0d26"/><rect width="1100" height="300" fill="url(#d)"/>
+<rect x="16.5" y="12.5" width="1067" height="24" rx="6" fill="none" stroke="#2e3166"/>
+<text x="30" y="29" font-family="&quot;IBM Plex Mono&quot;, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" fill="#9c9fc4">human approval is a saved run</text>
+<path d="M275.6,115 L340.4,115" fill="none" stroke="#8f7cff" stroke-opacity="0.55" stroke-width="1"/>
+<path d="M499.6,115 L556.4,115" fill="none" stroke="#8f7cff" stroke-opacity="0.55" stroke-width="1"/>
+<path d="M823.6,115 L862.4,115" fill="none" stroke="#8f7cff" stroke-opacity="0.45" stroke-width="1" stroke-dasharray="3 5"/>
+<path d="M960,132 L960,218" fill="none" stroke="#8f7cff" stroke-opacity="0.55" stroke-width="1"/>
+<path d="M848,235 L760.8,235" fill="none" stroke="#8f7cff" stroke-opacity="0.55" stroke-width="1"/>
+<path d="M479.2,235 L362,235" fill="none" stroke="#8f7cff" stroke-opacity="0.55" stroke-width="1"/>
+<text x="160" y="87" text-anchor="middle" font-family="&quot;IBM Plex Mono&quot;, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" letter-spacing="1.2" fill="#c4a7ff">requester</text>
+<rect x="44.4" y="98" width="231.2" height="34" rx="8" fill="#0b0d26" stroke="#2e3166" stroke-width="1"/>
+<rect x="58.4" y="112" width="6" height="6" fill="#5b4fe0"/>
+<text x="72.4" y="119" font-family="&quot;IBM Plex Mono&quot;, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="500" fill="#c9c6ea">refund above the threshold</text>
+<rect x="340.4" y="98" width="159.2" height="34" rx="8" fill="#0b0d26" stroke="#2e3166" stroke-width="1"/>
+<rect x="354.4" y="112" width="6" height="6" fill="#5b4fe0"/>
+<text x="368.4" y="119" font-family="&quot;IBM Plex Mono&quot;, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="500" fill="#c9c6ea">graph interrupts</text>
+<text x="690" y="87" text-anchor="middle" font-family="&quot;IBM Plex Mono&quot;, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" letter-spacing="1.2" fill="#c4a7ff">Postgres</text>
+<rect x="550.4" y="92" width="279.2" height="46" rx="12" fill="#b794f6" opacity="0.10"/>
+<rect x="556.4" y="98" width="267.2" height="34" rx="8" fill="#0b0d26" stroke="#eadcff" stroke-width="1"/>
+<rect x="570.4" y="112" width="6" height="6" fill="#f5edff"/>
+<text x="584.4" y="119" font-family="&quot;IBM Plex Mono&quot;, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="500" fill="white">run checkpointed, function ends</text>
+<text x="960" y="87" text-anchor="middle" font-family="&quot;IBM Plex Mono&quot;, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" letter-spacing="1.2" fill="#c4a7ff">not the requester</text>
+<rect x="862.4" y="98" width="195.2" height="34" rx="8" fill="#0b0d26" stroke="#2e3166" stroke-width="1"/>
+<rect x="876.4" y="112" width="6" height="6" fill="#5b4fe0"/>
+<text x="890.4" y="119" font-family="&quot;IBM Plex Mono&quot;, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="500" fill="#c9c6ea">approver decides once</text>
+<rect x="848" y="218" width="224" height="34" rx="8" fill="#0b0d26" stroke="#2e3166" stroke-width="1"/>
+<rect x="862" y="232" width="6" height="6" fill="#5b4fe0"/>
+<text x="876" y="239" font-family="&quot;IBM Plex Mono&quot;, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="500" fill="#c9c6ea">requester resumes the run</text>
+<rect x="479.2" y="218" width="281.6" height="34" rx="8" fill="#0b0d26" stroke="#2e3166" stroke-width="1"/>
+<rect x="493.2" y="232" width="6" height="6" fill="#5b4fe0"/>
+<text x="507.2" y="239" font-family="&quot;IBM Plex Mono&quot;, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="500" fill="#c9c6ea">action runs once, idempotency key</text>
+<rect x="138" y="218" width="224" height="34" rx="8" fill="#0b0d26" stroke="#2e3166" stroke-width="1"/>
+<rect x="152" y="232" width="6" height="6" fill="#5b4fe0"/>
+<text x="166" y="239" font-family="&quot;IBM Plex Mono&quot;, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="500" fill="#c9c6ea">audit entry, final answer</text>
+</svg>

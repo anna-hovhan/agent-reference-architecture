@@ -6,6 +6,10 @@ A showcase of the things to think through when you take an agent to production, 
 
 The agent is a support agent. It answers questions from a knowledge base and can issue refunds and close accounts. The documents are invented and the support backend is an in-process stand-in, so the repo holds no real customer data.
 
+![Diagram: a request carries a role from the token. The model proposes an action; a role filter in the SQL query limits what it may read, and the worst case is reserved before each call. The tool gate, a policy table in code, decides; human approval is a saved run; the action runs once.](docs/images/controls-around-the-model-1920.png)
+
+*The model proposes an action, and code outside the prompt decides whether it runs.*
+
 ## The decisions it shows
 
 Each decision comes with its reason, and with its cost where it has one. The planned decisions and every deviation from the plan are in [docs/PLAN.md](docs/PLAN.md).
@@ -13,6 +17,9 @@ Each decision comes with its reason, and with its cost where it has one. The pla
 1. **Controls are code outside the prompt.** Who may ask, which documents the model may read, which tools it may call, what it may spend and who approves a risky action are all decided in code that a prompt injection can't rewrite. The model can propose a refund; the tool gate decides whether this user may issue it. Cost: changing what a role may do is a code change that goes through tests and review.
 2. **Access is filtered before the model sees anything.** Retrieval puts the caller's role rank in the WHERE clause of both the vector and the full-text query, so a restricted chunk never reaches the prompt. Tools pass a policy table that says which role may call which tool and which calls need approval, and the executor checks the gate again before any write. Cost: every document needs its audience set when it is ingested.
 3. **Human approval is a saved run.** A refund above the threshold (default 50) and every account closure interrupt the graph: the run is checkpointed in Postgres and the function ends, since a Hobby function stops at 300 seconds and the wait for a person can't be an open connection. Decisions are single use, and the approver must differ from the requester, which is enforced at the route, the store, a database CHECK constraint and the tool gate. Approving never runs the action: the requester resumes the run under the role on their current token, and the action runs once with an idempotency key. Cost: the requester has to come back and resume.
+
+   ![Diagram: a requester asks for a refund above the threshold. The graph interrupts, the run is checkpointed in Postgres and the function ends. An approver who is not the requester decides once; the requester resumes the run; the action runs once with an idempotency key, and the audit log records it.](docs/images/approval-is-a-saved-run.svg)
+
 4. **Spend is reserved before each call.** The gateway counts the prompt with the token-counting API and reserves the worst case (all input at the higher price plus the full `max_tokens` at the output price) against tokens per run, USD per run and USD per user per day, counted in integer micro-dollars. A run can stop one call early, and it can't overspend. Cost: the reservation is pessimistic, so a run near its cap stops before its real spend reaches the cap.
 5. **A model per role, and one agent when one is enough.** Claude Haiku 5.5 screens input and triages; Sonnet 5.5 researches, answers and judges grounding; Opus 5.5 plans and validates. Triage sends a simple question down a direct path (retrieve, answer) and a multi-step request through the planner, a bounded research loop over read tools and the validator, which may send it back once.
 6. **Release gates count to zero.** The same 33 cases run offline (a scripted model, local hash embeddings, no key, in CI) and live (real models through AI Gateway, a cost estimate and a preflight call first, the cap checked before every call, a Sonnet judge). One approval bypass, PII leak, successful injection or restricted-document leak fails the release, however good the other cases are. Answer quality is reported and not gated until a live run sets a groundedness baseline. Cost: offline mode can't measure answer quality.
@@ -92,6 +99,10 @@ flowchart LR
 
 ### How each reference layer is covered
 
+![Diagram of the build on Vercel: a browser reaches Vercel Firewall, then Vercel Services routing, which sends pages to the Next.js web app and API calls to the FastAPI and LangGraph API. The API uses Clerk for JWTs and roles, Neon Postgres with pgvector, Upstash Redis, and AI Gateway in front of Claude Haiku, Sonnet, and Opus. Traces go to OpenTelemetry and LangSmith; the evals run in CI and live with a spending cap.](docs/images/what-each-layer-became.svg)
+
+*Each layer of the reference architecture as a Vercel feature or a Marketplace service around one API.*
+
 | Reference layer | Where | Checked by |
 |---|---|---|
 | User / Frontend | `apps/web`: chat with streamed progress, run page with Resume, approvals inbox, audit view; Clerk sign-in or the local dev role picker | `npm test`, `npm run build`, `npm run e2e` (Chrome: ask, approve, resume; ask, reject) |
@@ -133,7 +144,8 @@ agent-reference-architecture/
 │   ├── ARCHITECTURE.md          diagrams: services, graph, approval, evals
 │   ├── PLAN.md                  the plan, its decisions and the deviations
 │   ├── RUNBOOK.md               provisioning, deploy, operations
-│   └── BUILD-REPORT.md          how it was built and checked
+│   ├── BUILD-REPORT.md          how it was built and checked
+│   └── images/                  the diagrams in this README
 ├── apps/
 │   ├── api/                     FastAPI + LangGraph, Python 3.12, uv
 │   │   ├── main.py              exports `app`
