@@ -96,6 +96,22 @@ def _evidence_block(evidence: dict[str, dict[str, str]]) -> str:
     return "\n".join(wrap("document", f"{e['title']}: {e['text']}", ref=cid) for cid, e in evidence.items())
 
 
+def _action_log(actions: list[Action]) -> str:
+    """What the system recorded for each action that has an outcome. The status words are set by
+    policy code, approvals and the backend, never by a model, so they go outside the untrusted
+    tags; the arguments and the backend's reason are model or backend text and stay inside."""
+    lines = []
+    for a in actions:
+        if a.get("result_status") is None and a.get("approval_status") is None:
+            continue
+        detail = json.dumps({"args": a["args"], "result_reason": a.get("result_reason")}, default=str)
+        lines.append(
+            f"- {a['tool']}: policy {a['decision']}, approval {a.get('approval_status') or 'none'}, "
+            f"result {a.get('result_status') or 'not run'}\n  {wrap('action', detail)}"
+        )
+    return "\n".join(lines)
+
+
 def _tool_context(state: RunState, inv: Invocation) -> ToolContext:
     return ToolContext(
         principal=inv.principal,
@@ -273,6 +289,11 @@ async def research(state: RunState, runtime: Runtime[Invocation]) -> dict[str, A
     if state.get("feedback"):
         feedback = wrap("review", state.get("feedback") or "")
         intro += f"\n\nA reviewer asked for changes to the previous draft:\n{feedback}"
+    log = _action_log(list(state.get("actions", [])))
+    if log:
+        # Actions run after the first draft (an allowed one, or one approved on resume), so a
+        # revision needs their outcomes; without them it cannot say whether a refund happened.
+        intro += f"\n\nAction log, recorded by the system after your previous draft:\n{log}"
     if evidence:
         intro += f"\n\nEvidence found so far:\n{_evidence_block(evidence)}"
     messages: list[dict[str, Any]] = [{"role": "user", "content": intro}]
