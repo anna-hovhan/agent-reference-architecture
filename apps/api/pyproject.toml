@@ -1,7 +1,7 @@
 [project]
 name = "agent-api"
 version = "0.1.0"
-description = "Support Ops Copilot API: FastAPI + LangGraph agent following the reference architecture"
+description = "Support Ops Copilot API: FastAPI + LangGraph agent with production controls"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "fastapi>=0.165",
