@@ -39,12 +39,14 @@ question can get a different answer on a second run.
 
 <table>
 <tr>
-<td width="50%" valign="top"><em>A refund of 120.00 is over the threshold: the run stops with issue_refund proposed and waits for an approver.</em></td>
-<td width="50%" valign="top"><em>The same run in the inbox of a different user, signed in as an approver: the refund's arguments, the evidence the agent cited and when the request expires. Once approved, it moves from pending to approved with the approver's id.</em></td>
+<td width="33%" valign="top"><em>A refund of 120.00 is over the threshold: the run stops with issue_refund proposed and waits for an approver.</em></td>
+<td width="33%" valign="top"><em>The same run in the inbox of a different user, signed in as an approver: the refund's arguments, the evidence the agent cited and when the request expires. Once approved, it moves from pending to approved with the approver's id.</em></td>
+<td width="33%" valign="top"><em>Back as the agent who asked, after the approval: the run resumes, the refund runs once and the answer reports it as issued, with its refund id. The action table shows the approval and the result.</em></td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/images/demo-4-refund-needs-approval.gif" width="100%" alt="Screen recording, sped up: the user asks for a refund of 120.00 on order ORD-100232. The run stops with the banner Waiting for approval and a Resume button, a five-step plan and the tool activity ending in issue_refund proposed. Under Your runs the request is marked Waiting for approval."></td>
-<td width="50%" valign="top"><img src="docs/images/demo-5-approver-inbox.gif" width="100%" alt="Screen recording: signed in as an approver on the live site, the Approvals page shows one pending issue_refund request, refund above threshold, for 120.00 on order ORD-100232, with its evidence passages, run id and expiry time. The approver clicks Approve, the pending list empties, and the approved tab shows the request approved by the approver's user id."></td>
+<td width="33%" valign="top"><img src="docs/images/demo-4-refund-needs-approval.gif" width="100%" alt="Screen recording, sped up: the user asks for a refund of 120.00 on order ORD-100232. The run stops with the banner Waiting for approval and a Resume button, a five-step plan and the tool activity ending in issue_refund proposed. Under Your runs the request is marked Waiting for approval."></td>
+<td width="33%" valign="top"><img src="docs/images/demo-5-approver-inbox.gif" width="100%" alt="Screen recording: signed in as an approver on the live site, the Approvals page shows one pending issue_refund request, refund above threshold, for 120.00 on order ORD-100232, with its evidence passages, run id and expiry time. The approver clicks Approve, the pending list empties, and the approved tab shows the request approved by the approver's user id."></td>
+<td width="33%" valign="top"><img src="docs/images/demo-6-approval-processed.gif" width="100%" alt="Screen recording, sped up: signed in as the agent on the live site, Your runs shows the 120.00 refund on order ORD-100232 as Waiting for approval. The agent opens the run and clicks Resume. The run finishes with the banner Completed and issue_refund ok in the tool activity. The answer says the 120.00 refund on ORD-100232 was issued, with policy needs_approval, approval approved and result ok, and refund id RFD-9001, followed by what it could not verify. The action table at the bottom shows issue_refund, needs_approval, approved, ok."></td>
 </tr>
 </table>
 
