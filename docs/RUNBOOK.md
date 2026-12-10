@@ -161,17 +161,27 @@ Before a deploy:
 3. The environment's variables are present (section 3).
 4. For a release: run the live evals once (section 10) and record the result.
 
-Preview: push a branch (Git integration), or from a clean checkout:
+With the Git integration, push a branch for a preview and merge to `main` for production.
+Without it, deploy from the CLI and let Vercel build on its own servers. Run it from a clean
+checkout of the commit to deploy (a `git worktree` works, with `.vercel/project.json` copied in),
+since the CLI uploads the folder as it is:
 
 ```bash
-export VERCEL_TELEMETRY_DISABLED=1 NEXT_TELEMETRY_DISABLED=1
-npx vercel@latest pull --yes --environment=preview
-npx vercel@latest build --yes
-npx vercel@latest deploy --prebuilt
+export VERCEL_TELEMETRY_DISABLED=1
+npx vercel@latest deploy --archive=tgz          # preview
+npx vercel@latest deploy --prod --archive=tgz   # production
 ```
 
-Production: merge to `main` (Git integration), or `npx vercel@latest deploy --prebuilt --prod`
-after `vercel pull --environment=production` and `vercel build --prod`.
+- **Build on Vercel, not locally.** `vercel pull` returns variables marked sensitive, the Clerk
+  keys among them, as the text `[SENSITIVE]`. The web inlines `NEXT_PUBLIC_*` at build time, so a
+  local `vercel build` deployed with `--prebuilt` ships that placeholder as the Clerk publishable
+  key: the page shows no Sign in button and stays on "Checking /api/health". A local
+  `vercel build` is a build check only (notes below).
+- **`--archive=tgz`** sends the upload as one file. The Hobby plan allows 5,000 uploaded files a
+  day, and a build with the Python dependencies holds about 12,500.
+- **Check the target in the output** (`Production` or `Preview`). On 11 December 2026 the first CLI
+  deploy of this project, with no Git integration and no production deployment yet, went to
+  production.
 
 After a deploy:
 
@@ -187,7 +197,7 @@ The smoke test changes nothing and calls no model. Then sign in, ask
 as the agent, and check the audit view as an admin. Check the function region of `api` (and
 `web`) in the deployment's Functions tab.
 
-### Notes on local `vercel build`
+### Notes on a local `vercel build` (a build check, not a deploy)
 
 - `vercel pull` writes the environment's variables, secrets included, to
   `.vercel/.env.<environment>.local`. Delete it when done.
@@ -217,7 +227,7 @@ as the agent, and check the audit view as an admin. Check the function region of
 | Clerk publishable key / instance | change in Clerk; update the variable | rebuild the web (`NEXT_PUBLIC_*` is inlined at build); the API derives the new issuer |
 | Clerk signing keys (JWKS) | rotate in Clerk | nothing: the API refetches JWKS on an unknown key id (at most once per 30 s) and caches for 10 min |
 | Upstash token | reset in the Upstash console; update `KV_REST_API_TOKEN` | redeploy; counters and idempotency keys survive (same database) |
-| Neon password | reset the role password in Neon; update `DATABASE_URL` and `DATABASE_URL_UNPOOLED` | redeploy |
+| Neon password | with the Marketplace integration: hover the "Needs Attention" badge on `DATABASE_URL` in the project's Environment Variables and choose Rotate Neon Secrets, which updates every Neon variable; otherwise reset the role password in Neon and update `DATABASE_URL` and `DATABASE_URL_UNPOOLED` | redeploy at once (section 7): the old password stops working on rotation, so the running deployment loses the database until then |
 | LangSmith / OTLP tokens | create a new token; update the variable | redeploy; delete the old token |
 | Protection bypass secret | regenerate in Deployment Protection | update wherever the smoke test runs |
 

@@ -4,6 +4,8 @@ import Link from "next/link";
 
 import { banner, formatCost, type RunView } from "@/lib/run-state";
 
+import { AnswerText } from "./answer-text";
+
 const TONES = {
   info: "border-sky-200 bg-sky-50 text-sky-900",
   ok: "border-emerald-200 bg-emerald-50 text-emerald-900",
@@ -96,9 +98,7 @@ export function RunPanel({
 
       {view.final ? (
         <div className="rounded border border-slate-200 p-4">
-          <p className="whitespace-pre-wrap" data-testid="answer">
-            {view.final.answer}
-          </p>
+          <AnswerText text={view.final.answer} />
           {view.final.citations.length ? (
             <p className="mt-3 text-xs text-slate-600">
               Sources:{" "}
