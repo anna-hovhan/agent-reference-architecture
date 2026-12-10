@@ -18,30 +18,31 @@ Answers name the passage they come from. The agent writes a plan and lists every
 The refund policy decides by amount whether an action runs on its own or stops for an approver,
 and the approver has to be someone other than the person who asked.
 
-Recorded on a laptop with dev sign-in and the built-in demo model (`MODEL_TRANSPORT=fake`), a
-scripted stand-in for the model API, so each plan and answer is scripted. Everything around the
-model is the code that runs on Vercel: the graph, the tools, the policy check and the approval stop.
+The first four clips were recorded on the live deployment on Vercel, with Clerk sign-in and a
+real Claude model through AI Gateway. The waits for the model are sped up. Its plans and answers
+are its own, so the same question can get a different answer on a second run. The approver clip
+was recorded on a laptop with dev sign-in and the built-in demo model (`MODEL_TRANSPORT=fake`).
 
 <table>
 <tr>
-<td width="33%" valign="top"><em>A policy question: the answer names the knowledge base passage it comes from.</em></td>
-<td width="33%" valign="top"><em>An order question: the agent plans, searches the knowledge base, looks up the order and answers with a citation.</em></td>
-<td width="33%" valign="top"><em>A refund of 20.00 is under the approval threshold, so the policy allows it and the refund runs.</em></td>
+<td width="33%" valign="top"><em>A policy question: the answer names the knowledge base passages it comes from.</em></td>
+<td width="33%" valign="top"><em>An order question: the agent plans, looks up the order and searches the knowledge base, then says what the order record can't tell it.</em></td>
+<td width="33%" valign="top"><em>A refund of 20.00 is under the approval threshold, so the policy would let it run. The model can't confirm the late delivery and finds no policy for it, so it proposes no refund and suggests escalating to a team lead.</em></td>
 </tr>
 <tr>
-<td width="33%" valign="top"><img src="docs/images/demo-1-policy-answer.gif" width="100%" alt="Screen recording: signed in as an agent, the user asks how long refunds take for standard orders. The run finishes with an answer that cites the passage refunds-standard#0 as its source."></td>
-<td width="33%" valign="top"><img src="docs/images/demo-2-order-lookup.gif" width="100%" alt="Screen recording: the user asks where order ORD-100233 is. The page shows a three-step plan, the tool activity search_knowledge_base and get_order, both ok, and an answer with a cited source."></td>
-<td width="33%" valign="top"><img src="docs/images/demo-3-refund-allowed.gif" width="100%" alt="Screen recording: the user asks for a refund of 20.00 on order ORD-100232. The tool activity shows issue_refund proposed, then ok, and the action table shows the policy decision allow, no approval, result ok."></td>
+<td width="33%" valign="top"><img src="docs/images/demo-1-policy-answer.gif" width="100%" alt="Screen recording, sped up: signed in as an agent on the live site, the user asks how long refunds take for standard orders. The run finishes with an answer citing refunds-standard#0 and refunds-standard#1, its token count and cost, and the run listed under Your runs."></td>
+<td width="33%" valign="top"><img src="docs/images/demo-2-order-lookup.gif" width="100%" alt="Screen recording, sped up: the user asks where order ORD-100233 is. The page shows a four-step plan, the tool activity search_knowledge_base and get_order, all ok, and an answer saying the order has shipped but the record has no carrier or tracking number, citing staff-ticket-guidelines#1."></td>
+<td width="33%" valign="top"><img src="docs/images/demo-3-small-refund.gif" width="100%" alt="Screen recording, sped up: the user asks for a refund of 20.00 on order ORD-100232 because it arrived late. The answer says the order record has no delivery dates and no policy covers late delivery, so it proposes no refund and suggests escalating to a team lead."></td>
 </tr>
 </table>
 
 <table>
 <tr>
-<td width="50%" valign="top"><em>A refund of 120.00 is over the threshold, so the run stops and waits for an approver. Resume keeps it waiting until one decides.</em></td>
-<td width="50%" valign="top"><em>The same run in the approver's inbox: the refund's arguments, the evidence the agent cited and when the request expires. The requester signed in here as an approver, so the page says someone else must decide it, and the API refuses that approval too. To approve it, sign in with a different user id: see <a href="#try-it-ask-approve-resume">Try it</a>.</em></td>
+<td width="50%" valign="top"><em>A refund of 120.00 is over the threshold: the run stops with issue_refund proposed and waits for an approver.</em></td>
+<td width="50%" valign="top"><em>The approver's inbox, recorded on a laptop: the refund's arguments, the evidence the agent cited and when the request expires. The requester signed in here as an approver, so the page says someone else must decide it, and the API refuses that approval too. To approve it, sign in with a different user id: see <a href="#try-it-ask-approve-resume">Try it</a>.</em></td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/images/demo-4-refund-needs-approval.gif" width="100%" alt="Screen recording: the user asks for a refund of 120.00 on order ORD-100232. The run stops with the status Waiting for approval and a banner saying a team lead decides in the approvals inbox. Pressing Resume before a decision shows Still waiting for a decision on the approval."></td>
+<td width="50%" valign="top"><img src="docs/images/demo-4-refund-needs-approval.gif" width="100%" alt="Screen recording, sped up: the user asks for a refund of 120.00 on order ORD-100232. The run stops with the banner Waiting for approval and a Resume button, a five-step plan and the tool activity ending in issue_refund proposed. Under Your runs the request is marked Waiting for approval."></td>
 <td width="50%" valign="top"><img src="docs/images/demo-5-approver-inbox.gif" width="100%" alt="Screen recording: signed in as an approver, one request is pending on the Approvals page: issue_refund, refund above threshold, requested by anna (agent): 120.00 on order ORD-100232 for late delivery. It shows the evidence passages, the run id and the expiry time, Approve and Reject buttons, and the note This is your own request; someone else must decide it."></td>
 </tr>
 </table>
