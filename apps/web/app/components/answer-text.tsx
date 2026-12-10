@@ -14,11 +14,19 @@ export function AnswerText({ text }: { text: string }) {
             </p>
           );
         }
+        if (block.kind === "code") {
+          return (
+            <pre key={i} className="overflow-x-auto rounded bg-slate-100 p-3 text-xs">
+              <code>{block.text}</code>
+            </pre>
+          );
+        }
         if (block.kind === "list") {
           const List = block.ordered ? "ol" : "ul";
           return (
             <List
               key={i}
+              start={block.ordered && block.start !== 1 ? block.start : undefined}
               className={`space-y-1 pl-5 ${block.ordered ? "list-decimal" : "list-disc"}`}
             >
               {block.items.map((item, j) => (
@@ -28,7 +36,7 @@ export function AnswerText({ text }: { text: string }) {
           );
         }
         return (
-          <p key={i}>
+          <p key={i} className="whitespace-pre-wrap">
             {block.lines.map((line, j) => (
               <Fragment key={j}>
                 {j ? <br /> : null}
