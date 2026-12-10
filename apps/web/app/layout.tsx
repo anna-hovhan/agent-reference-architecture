@@ -8,7 +8,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Support Ops Copilot",
-  description: "Reference-architecture agent demo over invented seed data",
+  description: "Support agent with production controls, over invented seed data",
 };
 
 const clerkKey = process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY;

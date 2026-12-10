@@ -45,7 +45,7 @@ Why this domain: it uses every box of the reference. It has documents with diffe
 ## 4. Repo layout
 
 ```
-agent-reference-architecture/
+support-agent-production-controls/
 ├── vercel.json                  services + public rewrites
 ├── README.md
 ├── docs/PLAN.md                 this file
