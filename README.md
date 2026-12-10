@@ -12,11 +12,13 @@ The agent is a support agent. It answers questions from a knowledge base and can
 
 ## See it run
 
-The clips follow a support agent through four requests, from a policy question to a refund that
-needs a second person. Each one shows a control of this repo as a user sees it on the page.
-Answers name the passage they come from. The agent writes a plan and lists every tool it called.
-The refund policy decides by amount whether an action runs on its own or stops for an approver,
-and the approver has to be someone other than the person who asked.
+The clips follow a support agent through four requests to the copilot: a policy question, an
+order lookup, a refund under the approval threshold and one over it. The refund policy decides by
+amount, and code checks it, not the model. Under the threshold, a refund the copilot proposes runs
+without review. Over it, the run stops until a human approver decides, and the approver has to be
+someone other than the agent who asked. Each clip shows a control of this repo as a user sees it
+on the page. Answers name the passages they come from, and the copilot writes a plan and lists
+every tool it called.
 
 Recorded on the live deployment on Vercel, with Clerk sign-in and a real Claude model through AI
 Gateway. The waits for the model are sped up. Its plans and answers are its own, so the same
