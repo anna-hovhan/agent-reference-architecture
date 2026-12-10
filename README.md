@@ -18,10 +18,9 @@ Answers name the passage they come from. The agent writes a plan and lists every
 The refund policy decides by amount whether an action runs on its own or stops for an approver,
 and the approver has to be someone other than the person who asked.
 
-The first four clips were recorded on the live deployment on Vercel, with Clerk sign-in and a
-real Claude model through AI Gateway. The waits for the model are sped up. Its plans and answers
-are its own, so the same question can get a different answer on a second run. The approver clip
-was recorded on a laptop with dev sign-in and the built-in demo model (`MODEL_TRANSPORT=fake`).
+Recorded on the live deployment on Vercel, with Clerk sign-in and a real Claude model through AI
+Gateway. The waits for the model are sped up. Its plans and answers are its own, so the same
+question can get a different answer on a second run.
 
 <table>
 <tr>
@@ -39,11 +38,11 @@ was recorded on a laptop with dev sign-in and the built-in demo model (`MODEL_TR
 <table>
 <tr>
 <td width="50%" valign="top"><em>A refund of 120.00 is over the threshold: the run stops with issue_refund proposed and waits for an approver.</em></td>
-<td width="50%" valign="top"><em>The approver's inbox, recorded on a laptop: the refund's arguments, the evidence the agent cited and when the request expires. The requester signed in here as an approver, so the page says someone else must decide it, and the API refuses that approval too. To approve it, sign in with a different user id: see <a href="#try-it-ask-approve-resume">Try it</a>.</em></td>
+<td width="50%" valign="top"><em>The same run in the inbox of a different user, signed in as an approver: the refund's arguments, the evidence the agent cited and when the request expires. Once approved, it moves from pending to approved with the approver's id.</em></td>
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="docs/images/demo-4-refund-needs-approval.gif" width="100%" alt="Screen recording, sped up: the user asks for a refund of 120.00 on order ORD-100232. The run stops with the banner Waiting for approval and a Resume button, a five-step plan and the tool activity ending in issue_refund proposed. Under Your runs the request is marked Waiting for approval."></td>
-<td width="50%" valign="top"><img src="docs/images/demo-5-approver-inbox.gif" width="100%" alt="Screen recording: signed in as an approver, one request is pending on the Approvals page: issue_refund, refund above threshold, requested by anna (agent): 120.00 on order ORD-100232 for late delivery. It shows the evidence passages, the run id and the expiry time, Approve and Reject buttons, and the note This is your own request; someone else must decide it."></td>
+<td width="50%" valign="top"><img src="docs/images/demo-5-approver-inbox.gif" width="100%" alt="Screen recording: signed in as an approver on the live site, the Approvals page shows one pending issue_refund request, refund above threshold, for 120.00 on order ORD-100232, with its evidence passages, run id and expiry time. The approver clicks Approve, the pending list empties, and the approved tab shows the request approved by the approver's user id."></td>
 </tr>
 </table>
 
