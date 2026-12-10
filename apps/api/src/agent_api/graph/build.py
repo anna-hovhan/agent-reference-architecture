@@ -96,6 +96,40 @@ def _evidence_block(evidence: dict[str, dict[str, str]]) -> str:
     return "\n".join(wrap("document", f"{e['title']}: {e['text']}", ref=cid) for cid, e in evidence.items())
 
 
+OUTCOME_FEEDBACK = "Report what happened to each action, as the action log records it."
+
+
+def _has_outcomes(actions: list[Action]) -> bool:
+    return any(a.get("result_status") is not None for a in actions)
+
+
+def _action_log(actions: list[Action], known: Callable[[str], bool]) -> str:
+    """The system's record of each proposed action. The status words are set by policy code,
+    approvals and the backend, never by a model, so they go outside the untrusted tags, and so
+    does the tool name when it is a registered tool. Arguments, reasons and results can carry
+    model or backend text and stay inside."""
+    lines = []
+    for a in actions:
+        if a.get("result_status") is None and a.get("approval_status") is None:
+            continue
+        tool = a["tool"] if known(a["tool"]) else "unknown tool"
+        detail = json.dumps(
+            {
+                "args": a["args"],
+                "policy_reason": a.get("reason"),
+                "result_reason": a.get("result_reason"),
+                "result": a.get("result"),
+            },
+            default=str,
+        )
+        lines.append(
+            f"- {tool}: policy {a['decision']}, approval {a.get('approval_status') or 'none'}, "
+            f"result {a.get('result_status') or 'not run'}\n  "
+            f"{wrap('action', mask_text(detail, level='full'))}"
+        )
+    return "\n".join(lines)
+
+
 def _tool_context(state: RunState, inv: Invocation) -> ToolContext:
     return ToolContext(
         principal=inv.principal,
@@ -273,6 +307,11 @@ async def research(state: RunState, runtime: Runtime[Invocation]) -> dict[str, A
     if state.get("feedback"):
         feedback = wrap("review", state.get("feedback") or "")
         intro += f"\n\nA reviewer asked for changes to the previous draft:\n{feedback}"
+    log = _action_log(list(state.get("actions", [])), lambda n: deps.executor.registry.get(n) is not None)
+    if log:
+        # Actions run after the first draft (an allowed one, or one approved on resume), so a
+        # revision needs their outcomes; without them it cannot say whether a refund happened.
+        intro += f"\n\nAction log, the system's record of each proposed action and its outcome:\n{log}"
     if evidence:
         intro += f"\n\nEvidence found so far:\n{_evidence_block(evidence)}"
     messages: list[dict[str, Any]] = [{"role": "user", "content": intro}]
@@ -528,7 +567,13 @@ async def validator(state: RunState, runtime: Runtime[Invocation]) -> dict[str, 
     )
     verdict = result.output
     update: dict[str, Any] = {"verdict": verdict.model_dump(), "revise": False}
-    if verdict.verdict == "revise" and state.get("revisions", 0) < inv.deps.max_revisions:
+    revisions = state.get("revisions", 0)
+    if verdict.verdict == "pass" and revisions == 0 and _has_outcomes(state.get("actions", [])):
+        # The draft was written before any action ran, so it can only say an action was proposed.
+        # One revision with the action log lets the answer report what happened.
+        if inv.deps.max_revisions > 0:
+            update.update(revise=True, revisions=1, feedback=OUTCOME_FEEDBACK)
+    elif verdict.verdict == "revise" and revisions < inv.deps.max_revisions:
         update.update(
             revise=True,
             revisions=state.get("revisions", 0) + 1,
